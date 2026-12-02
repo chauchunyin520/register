@@ -42,10 +42,38 @@ export async function verifyToken(token: string, secret: string): Promise<string
   return diff === 0 ? id : null
 }
 
-export function requireAdmin(event: any) {
+// --- Admin session -----------------------------------------------------------
+// Login uses the admin token as the password. On success the server sets an
+// httpOnly cookie: "<expiryUnix>.<HMAC(expiryUnix)>" signed with the check-in
+// secret, so the token itself never lives in the browser. Admin APIs accept
+// either the x-admin-token header (scripts) or this session cookie (browser).
+export const SESSION_COOKIE = 'admin_session'
+const SESSION_TTL_SECONDS = 8 * 60 * 60
+
+export async function createSessionValue(secret: string): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS
+  const signed = await signToken(`admin:${exp}`, secret)
+  return signed.slice('admin:'.length) // "<exp>.<sig>"
+}
+
+export async function verifySessionValue(value: string | undefined, secret: string): Promise<boolean> {
+  if (!value || !secret) return false
+  const exp = Number((value.split('.')[0] || ''))
+  if (!exp || exp < Math.floor(Date.now() / 1000)) return false
+  const verified = await verifyToken(`admin:${value}`, secret)
+  return verified === `admin:${exp}`
+}
+
+export async function isAdmin(event: any): Promise<boolean> {
   const config = useRuntimeConfig(event)
   const token = getHeader(event, 'x-admin-token') || getHeader(event, 'authorization')?.replace('Bearer ', '')
-  if (!config.adminToken || token !== config.adminToken) {
-    throw createError({ statusCode: 401, statusMessage: 'Admin token required' })
+  if (config.adminToken && token && token === config.adminToken) return true
+  const cookie = getCookie(event, SESSION_COOKIE)
+  return verifySessionValue(cookie, config.checkinSecret)
+}
+
+export async function requireAdmin(event: any) {
+  if (!(await isAdmin(event))) {
+    throw createError({ statusCode: 401, statusMessage: 'Admin login required' })
   }
 }
