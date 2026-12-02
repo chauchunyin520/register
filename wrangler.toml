@@ -16,7 +16,7 @@ migrations_dir = "migrations"
 binding = "KV"
 id = "b489d4dab58946d891dbd822fe571709"
 
-# R2 is only needed for event posters / attachments.
-# [[r2_buckets]]
-# binding = "BUCKET"
-# bucket_name = "event-uploads"
+# R2: event posters / attachments (bucket created 2026-12-02).
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "event-uploads"
