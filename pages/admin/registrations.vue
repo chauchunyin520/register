@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin' })
 
-const { data: events } = await useFetch<any[]>('/api/events')
+const { data: events } = await useFetch<any[]>('/api/admin/events')
 const selectedId = ref('')
 const rows = ref<any[]>([])
 const error = ref('')
