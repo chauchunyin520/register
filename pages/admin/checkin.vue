@@ -7,6 +7,7 @@ const token = ref('')
 const message = ref('')
 const kind = ref<'ok' | 'warn' | 'err' | ''>('')
 const busy = ref(false)
+const lastResult = ref<any>(null)
 const scanning = ref(false)
 let scanner: any = null
 
@@ -54,15 +55,17 @@ async function checkin() {
       method: 'POST',
       body: { token: token.value.trim() }
     })
+    lastResult.value = r
     if (r.alreadyCheckedIn) {
       kind.value = 'warn'
-      message.value = `⚠️ ${r.email} 之前已經簽到過`
+      message.value = `⚠️ ${r.staff_name || r.email} 之前已經簽到過`
     } else {
       kind.value = 'ok'
-      message.value = `✅ 簽到成功：${r.email}`
+      message.value = `✅ 簽到成功：${r.staff_name || r.email}`
       token.value = ''
     }
   } catch (e: any) {
+    lastResult.value = null
     kind.value = 'err'
     message.value = `❌ ${e?.data?.statusMessage || '簽到失敗'}`
   } finally {
@@ -90,6 +93,22 @@ async function checkin() {
         {{ busy ? '處理緊…' : '簽到' }}
       </button>
       <p v-if="message" class="alert" :class="kind">{{ message }}</p>
+
+      <div v-if="lastResult" style="border:1px solid var(--border);border-radius:12px;padding:1rem 1.25rem;margin-top:1rem;text-align:left">
+        <h2 style="margin:.1rem 0 .6rem;font-size:1.1rem">🎪 {{ lastResult.event?.title || '活動' }}</h2>
+        <p class="meta" style="margin:.15rem 0">🕐 {{ lastResult.event?.starts_at }}<span v-if="lastResult.event?.location"> · 📍 {{ lastResult.event.location }}</span></p>
+        <hr style="border:none;border-top:1px dashed var(--border);margin:.7rem 0" />
+        <table style="border-collapse:collapse;font-size:.95rem">
+          <tbody>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">姓名</td><td><strong>{{ lastResult.staff_name || '—' }}</strong></td></tr>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">電郵</td><td>{{ lastResult.email }}</td></tr>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">組別</td><td>{{ lastResult.group_name || '—' }}</td></tr>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">單位代碼</td><td>{{ lastResult.unit_code || '—' }}</td></tr>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">職系</td><td>{{ lastResult.grade || '—' }}</td></tr>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">簽到時間</td><td>{{ lastResult.checked_in_at || '—' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
 </template>
