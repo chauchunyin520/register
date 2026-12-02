@@ -1,0 +1,35 @@
+<script setup lang="ts">
+definePageMeta({ middleware: 'admin' })
+
+async function logout() {
+  await $fetch('/api/admin/logout', { method: 'POST' })
+  await navigateTo('/')
+}
+</script>
+
+<template>
+  <main class="container">
+    <section class="hero">
+      <h1>管理後台</h1>
+      <p>你已登入。以下功能只有工作人員先用到，公開頁面唔會顯示。</p>
+    </section>
+    <section class="event-grid">
+      <article class="event-card">
+        <h2>📷 工作人員簽到</h2>
+        <p class="desc">用手機鏡頭掃描參加者 QR code，或者貼上 QR 內容簽到。</p>
+        <NuxtLink class="btn" to="/admin/checkin">去簽到</NuxtLink>
+      </article>
+      <article class="event-card">
+        <h2>🖼 活動海報</h2>
+        <p class="desc">為活動上載海報圖，會顯示喺首頁活動卡同活動頁頂部。</p>
+        <NuxtLink class="btn" to="/admin/poster">管理海報</NuxtLink>
+      </article>
+      <article class="event-card">
+        <h2>📋 報名名單</h2>
+        <p class="desc">睇每個活動嘅報名名單、簽到狀態，仲可以匯出 CSV。</p>
+        <NuxtLink class="btn" to="/admin/registrations">睇名單</NuxtLink>
+      </article>
+    </section>
+    <p style="margin-top:1.5rem"><button class="btn secondary" @click="logout">登出</button></p>
+  </main>
+</template>
