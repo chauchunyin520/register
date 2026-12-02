@@ -1,4 +1,5 @@
 import { getDB, getKV, signToken } from '../../../utils/cloudflare'
+import { GROUPS, UNIT_CODES, GRADES } from '../../../../shared/registration-options'
 
 // POST /api/events/:id/register  body: { email }
 // Free event, email is the only required field.
@@ -13,6 +14,23 @@ export default defineEventHandler(async (event) => {
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw createError({ statusCode: 400, statusMessage: '請輸入有效的電郵地址' })
+  }
+
+  // Staff profile fields: name is free text; the other three must be one of
+  // the configured dropdown options (shared/registration-options.ts).
+  const staffName = String(body?.staffName || '').trim()
+  const groupName = String(body?.groupName || '')
+  const unitCode = String(body?.unitCode || '')
+  const grade = String(body?.grade || '')
+  if (!staffName) throw createError({ statusCode: 400, statusMessage: '請填同工姓名' })
+  if (!(GROUPS as readonly string[]).includes(groupName)) {
+    throw createError({ statusCode: 400, statusMessage: '請選擇組別' })
+  }
+  if (!(UNIT_CODES as readonly string[]).includes(unitCode)) {
+    throw createError({ statusCode: 400, statusMessage: '請選擇單位代碼' })
+  }
+  if (!(GRADES as readonly string[]).includes(grade)) {
+    throw createError({ statusCode: 400, statusMessage: '請選擇職系' })
   }
 
   const db = getDB(event)
@@ -38,19 +56,36 @@ export default defineEventHandler(async (event) => {
 
   const id = crypto.randomUUID()
 
-  const confirmed = await db.prepare(`
-    INSERT INTO registrations (id, event_id, email, status)
-    SELECT ?, ?, ?, 'confirmed'
-    WHERE (SELECT COUNT(*) FROM registrations
-           WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?
-  `).bind(id, eventId, email, eventId, ev.capacity).run()
-
+  // Two simultaneous submits for the same email can both pass the duplicate
+  // check above, then collide on UNIQUE (event_id, email). Catch that race
+  // and return the original registration instead of a 500.
   let status = 'confirmed'
-  if (!confirmed.meta?.changes) {
-    await db.prepare(
-      `INSERT INTO registrations (id, event_id, email, status) VALUES (?, ?, ?, 'waitlisted')`
-    ).bind(id, eventId, email).run()
-    status = 'waitlisted'
+  try {
+    const confirmed = await db.prepare(`
+      INSERT INTO registrations (id, event_id, email, status)
+      SELECT ?, ?, ?, 'confirmed'
+      WHERE (SELECT COUNT(*) FROM registrations
+             WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?
+    `).bind(id, eventId, email, eventId, ev.capacity).run()
+
+    if (!confirmed.meta?.changes) {
+      await db.prepare(
+        `INSERT INTO registrations (id, event_id, email, status) VALUES (?, ?, ?, 'waitlisted')`
+      ).bind(id, eventId, email).run()
+      status = 'waitlisted'
+    }
+  } catch (e: any) {
+    const msg = String(e?.message || e || '')
+    if (/UNIQUE|unique constraint/i.test(msg)) {
+      const raced = await db.prepare(
+        'SELECT * FROM registrations WHERE event_id = ? AND email = ?'
+      ).bind(eventId, email).first()
+      if (raced && raced.status !== 'cancelled') {
+        const config = useRuntimeConfig(event)
+        return { ...raced, qrToken: await signToken(raced.id, config.checkinSecret), duplicate: true }
+      }
+    }
+    throw e
   }
 
   const config = useRuntimeConfig(event)
@@ -65,5 +100,5 @@ export default defineEventHandler(async (event) => {
   // Cloudflare does not send email itself. Set RESEND_API_KEY / MAIL_FROM, then:
   // await $fetch('https://api.resend.com/emails', { method: 'POST', headers: {...}, body: {...} })
 
-  return { id, event_id: eventId, email, status, qrToken }
+  return { id, event_id: eventId, email, status, qrToken, staff_name: staffName, group_name: groupName, unit_code: unitCode, grade }
 })
