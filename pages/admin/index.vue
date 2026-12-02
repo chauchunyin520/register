@@ -20,9 +20,9 @@ async function logout() {
         <NuxtLink class="btn" to="/admin/checkin">去簽到</NuxtLink>
       </article>
       <article class="event-card">
-        <h2>🖼 活動海報</h2>
-        <p class="desc">為活動上載海報圖，會顯示喺首頁活動卡同活動頁頂部。</p>
-        <NuxtLink class="btn" to="/admin/poster">管理海報</NuxtLink>
+        <h2>🎪 活動管理</h2>
+        <p class="desc">新增活動、改時間地點名額同狀態、上載海報，全部喺呢度處理。</p>
+        <NuxtLink class="btn" to="/admin/events">管理活動</NuxtLink>
       </article>
       <article class="event-card">
         <h2>📋 報名名單</h2>
