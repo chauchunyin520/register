@@ -54,7 +54,11 @@ const csvUrl = computed(() => selectedId.value
           <table style="border-collapse:collapse;width:100%;font-size:.92rem">
             <thead>
               <tr>
+                <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">姓名</th>
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">電郵</th>
+                <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">組別</th>
+                <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">單位</th>
+                <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">職系</th>
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">狀態</th>
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">報名時間</th>
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">簽到時間</th>
@@ -62,13 +66,17 @@ const csvUrl = computed(() => selectedId.value
             </thead>
             <tbody>
               <tr v-for="r in rows" :key="r.id">
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.staff_name || '—' }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.email }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.group_name || '—' }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.unit_code || '—' }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.grade || '—' }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ statusLabel[r.status] || r.status }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.created_at }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.checked_in_at || '—' }}</td>
               </tr>
               <tr v-if="!rows.length">
-                <td colspan="4" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">暫時未有人報名</td>
+                <td colspan="9" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">暫時未有人報名</td>
               </tr>
             </tbody>
           </table>
