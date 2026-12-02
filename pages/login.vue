@@ -1,0 +1,35 @@
+<script setup lang="ts">
+const token = ref('')
+const error = ref('')
+const busy = ref(false)
+
+async function login() {
+  error.value = ''
+  busy.value = true
+  try {
+    await $fetch('/api/admin/login', { method: 'POST', body: { token: token.value } })
+    await navigateTo('/admin')
+  } catch (e: any) {
+    error.value = e?.data?.statusMessage || '登入失敗，請再試一次'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="container">
+    <section class="panel">
+      <h1>工作人員登入</h1>
+      <p class="meta">登入之後可以管理活動海報、做簽到同睇報名名單。登入狀態維持 8 小時。</p>
+      <form @submit.prevent="login">
+        <label class="field">
+          管理員 Token
+          <input v-model="token" type="password" autocomplete="current-password" placeholder="輸入管理員 Token" />
+        </label>
+        <button type="submit" class="btn block" :disabled="busy || !token">{{ busy ? '登入緊…' : '登入' }}</button>
+        <p v-if="error" class="alert err">{{ error }}</p>
+      </form>
+    </section>
+  </main>
+</template>
