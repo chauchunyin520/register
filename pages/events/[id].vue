@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
+import { GROUPS, UNIT_CODES, GRADES } from '../../shared/registration-options'
 
 const route = useRoute()
 const { data: allEvents } = await useFetch<any[]>('/api/events')
 const ev = computed(() => allEvents.value?.find((e: any) => e.id === route.params.id))
 const email = ref('')
+const staffName = ref('')
+const groupName = ref('')
+const unitCode = ref('')
+const grade = ref('')
 const result = ref<any>(null)
 const error = ref('')
 const sending = ref(false)
@@ -15,7 +20,7 @@ async function register() {
   sending.value = true
   try {
     result.value = await $fetch(`/api/events/${route.params.id}/register`, {
-      method: 'POST', body: { email: email.value }
+      method: 'POST', body: { email: email.value, staffName: staffName.value, groupName: groupName.value, unitCode: unitCode.value, grade: grade.value }
     })
     // QR code is generated in the browser from the signed token only — no email inside.
     if (result.value.status === 'confirmed') {
@@ -38,12 +43,37 @@ async function register() {
       <h1>{{ ev?.title || '活動報名' }}</h1>
       <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
-      <p class="meta">免費活動 · 只需填電郵，報名成功會即時出簽到 QR code</p>
+      <p class="meta">免費活動 · 填妥以下資料，報名成功會即時出簽到 QR code</p>
 
       <form v-if="!result" @submit.prevent="register">
         <label class="field">
+          同工姓名
+          <input v-model="staffName" type="text" required placeholder="請輸入姓名" autocomplete="name" />
+        </label>
+        <label class="field">
           電郵地址
           <input v-model="email" type="email" required placeholder="you@example.com" autocomplete="email" />
+        </label>
+        <label class="field">
+          組別名稱
+          <select v-model="groupName" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+            <option value="" disabled>請選擇組別</option>
+            <option v-for="g in GROUPS" :key="g" :value="g">{{ g }}</option>
+          </select>
+        </label>
+        <label class="field">
+          單位代碼
+          <select v-model="unitCode" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+            <option value="" disabled>請選擇單位代碼</option>
+            <option v-for="u in UNIT_CODES" :key="u" :value="u">{{ u }}</option>
+          </select>
+        </label>
+        <label class="field">
+          職系
+          <select v-model="grade" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+            <option value="" disabled>請選擇職系</option>
+            <option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option>
+          </select>
         </label>
         <button type="submit" class="btn block" :disabled="sending">
           {{ sending ? '提交緊…' : '提交報名（免費）' }}
