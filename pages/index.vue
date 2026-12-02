@@ -1,16 +1,44 @@
 <script setup lang="ts">
 const { data: events } = await useFetch('/api/events')
+
+function fmtDate(iso: string) {
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? iso : d.toLocaleString('zh-HK', {
+    year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
+    hour: '2-digit', minute: '2-digit', hour12: false
+  })
+}
+function pct(e: any) {
+  if (!e.capacity) return 0
+  return Math.min(100, Math.round(((e.capacity - e.seatsLeft) / e.capacity) * 100))
+}
 </script>
 
 <template>
-  <main style="max-width:720px;margin:2rem auto;padding:0 1rem;font-family:system-ui">
-    <h1>活動報名</h1>
-    <p v-if="!events?.length">暫時未有開放報名的活動。</p>
-    <article v-for="e in events" :key="e.id" style="border:1px solid #ddd;border-radius:8px;padding:1rem;margin:1rem 0">
-      <h2 style="margin:0 0 .5rem">{{ e.title }}</h2>
-      <p style="margin:.25rem 0">{{ e.starts_at }} · {{ e.location }}</p>
-      <p style="margin:.25rem 0">剩餘名額：{{ e.seatsLeft }} / {{ e.capacity }}</p>
-      <NuxtLink :to="`/events/${e.id}`">詳情及報名 →</NuxtLink>
-    </article>
+  <main class="container">
+    <section class="hero">
+      <h1>活動報名</h1>
+      <p>揀一個活動，填電郵就完成報名，唔使註冊帳號。</p>
+    </section>
+
+    <div v-if="!events?.length" class="empty">
+      <span class="icon">📭</span>
+      暫時未有開放報名的活動，請稍後再嚟睇下。
+    </div>
+
+    <section v-else class="event-grid">
+      <article v-for="e in events" :key="e.id" class="event-card">
+        <h2>{{ e.title }}</h2>
+        <p class="meta">🕐 {{ fmtDate(e.starts_at) }}</p>
+        <p v-if="e.location" class="meta">📍 {{ e.location }}</p>
+        <p v-if="e.description" class="desc">{{ e.description }}</p>
+        <div class="seats" :class="{ full: e.seatsLeft === 0, low: e.seatsLeft > 0 && e.seatsLeft <= 10 }">
+          <span v-if="e.seatsLeft > 0">剩餘名額：{{ e.seatsLeft }} / {{ e.capacity }}</span>
+          <span v-else>名額已滿，可加入候補</span>
+          <div class="bar"><i :style="{ width: pct(e) + '%' }" /></div>
+        </div>
+        <NuxtLink class="btn" :to="`/events/${e.id}`">詳情及報名</NuxtLink>
+      </article>
+    </section>
   </main>
 </template>
