@@ -11,6 +11,10 @@ export function getKV(event: any) {
   return event.context.cloudflare?.env?.KV ?? null
 }
 
+export function getBucket(event: any) {
+  return event.context.cloudflare?.env?.BUCKET ?? null
+}
+
 function b64url(bytes: Uint8Array): string {
   let s = ''
   for (const b of bytes) s += String.fromCharCode(b)
