@@ -35,7 +35,7 @@ async function login() {
           管理員 Token
           <input v-model="token" type="password" autocomplete="current-password" placeholder="輸入管理員 Token" />
         </label>
-        <button type="submit" class="btn block" :disabled="busy || !token">{{ busy ? '登入緊…' : '登入' }}</button>
+        <button type="submit" class="btn block" :disabled="busy || !token"><span v-if="busy" class="spinner"></span>{{ busy ? '登入緊…' : '登入' }}</button>
         <p v-if="error" class="alert err">{{ error }}</p>
       </form>
     </section>
