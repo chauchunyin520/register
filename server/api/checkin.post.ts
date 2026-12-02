@@ -4,7 +4,7 @@ import { getDB, verifyToken, requireAdmin } from '../utils/cloudflare'
 // Verifies the QR token signature, then marks the registration checked_in.
 // Scanning the same QR twice returns alreadyCheckedIn instead of double-counting.
 export default defineEventHandler(async (event) => {
-  requireAdmin(event)
+  await requireAdmin(event)
   const body = await readBody(event)
   const config = useRuntimeConfig(event)
 
