@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local development (wrangler reads it automatically). Never commit .dev.vars
+NUXT_CHECKIN_SECRET=dev-only-change-me
+NUXT_ADMIN_TOKEN=dev-admin-token
+# Optional, for confirmation emails via Resend
+# NUXT_RESEND_API_KEY=
+# NUXT_MAIL_FROM=

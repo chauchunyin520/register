@@ -1,0 +1,22 @@
+name = "event-registration-system"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+# After `wrangler d1 create event-db`, paste the real database_id here.
+# Locally the id can stay as a placeholder: local D1 is a SQLite file in .wrangler/state/
+[[d1_databases]]
+binding = "DB"
+database_name = "event-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# After `wrangler kv namespace create event-kv`, paste the real id here.
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# R2 is only needed for event posters / attachments.
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "event-uploads"
