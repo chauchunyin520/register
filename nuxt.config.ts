@@ -1,5 +1,12 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
+  css: ['~/assets/css/main.css'],
+  app: {
+    head: {
+      title: '活動報名',
+      meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }]
+    }
+  },
   nitro: {
     preset: 'cloudflare-pages',
     prerender: { autoSubfolderIndex: false }
