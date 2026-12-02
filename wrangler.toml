@@ -8,13 +8,13 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "event-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "3ed47e58-e42a-4fb8-91ee-0b690165d1fc"
 migrations_dir = "migrations"
 
 # After `wrangler kv namespace create event-kv`, paste the real id here.
 [[kv_namespaces]]
 binding = "KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "b489d4dab58946d891dbd822fe571709"
 
 # R2 is only needed for event posters / attachments.
 # [[r2_buckets]]
