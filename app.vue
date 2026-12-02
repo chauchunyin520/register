@@ -8,7 +8,7 @@
       </nav>
     </div>
   </header>
-  <slot />
+  <NuxtPage />
   <footer class="site-footer">
     <div class="inner">免費活動報名系統 · Nuxt + Cloudflare Pages / D1 / KV</div>
   </footer>
