@@ -1,13 +1,21 @@
 <script setup lang="ts">
+const { isAdmin, refreshAdmin } = useAdminState()
 const token = ref('')
 const error = ref('')
 const busy = ref(false)
+
+// Already logged in? The login page should go straight to the backend,
+// not ask for the token again (that made the session look "lost").
+onMounted(async () => {
+  if (await refreshAdmin()) await navigateTo('/admin')
+})
 
 async function login() {
   error.value = ''
   busy.value = true
   try {
     await $fetch('/api/admin/login', { method: 'POST', body: { token: token.value } })
+    isAdmin.value = true
     await navigateTo('/admin')
   } catch (e: any) {
     error.value = e?.data?.statusMessage || '登入失敗，請再試一次'
