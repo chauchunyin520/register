@@ -114,3 +114,27 @@ input:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color
   .hero h1 { font-size: 1.55rem; }
   .panel { padding: 1.25rem; }
 }
+
+/* --- Page transition: fade + gentle rise --- */
+.page-enter-active, .page-leave-active { transition: opacity .22s ease, transform .22s ease; }
+.page-enter-from { opacity: 0; transform: translateY(8px); }
+.page-leave-to { opacity: 0; transform: translateY(-6px); }
+
+/* --- Loading spinner (used inside buttons while submitting) --- */
+.spinner {
+  display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -0.12em;
+  border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.btn[disabled] { opacity: .75; cursor: wait; }
+
+/* --- Cards fade up when a page appears --- */
+.panel, .event-card { animation: fadeUp .35s ease both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active, .page-leave-active { transition: none; }
+  .panel, .event-card { animation: none; }
+  .spinner { animation-duration: 1.6s; }
+}
