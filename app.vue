@@ -4,7 +4,7 @@
       <NuxtLink to="/" class="logo"><span class="dot" />活動報名</NuxtLink>
       <nav>
         <NuxtLink to="/">活動列表</NuxtLink>
-        <NuxtLink to="/checkin">工作人員簽到</NuxtLink>
+        <NuxtLink to="/login">工作人員登入</NuxtLink>
       </nav>
     </div>
   </header>
