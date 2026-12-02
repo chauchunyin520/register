@@ -6,7 +6,7 @@ const ALLOWED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const MAX_BYTES = 5 * 1024 * 1024
 
 export default defineEventHandler(async (event) => {
-  requireAdmin(event)
+  await requireAdmin(event)
   const eventId = getRouterParam(event, 'id')!
 
   const bucket = getBucket(event)
