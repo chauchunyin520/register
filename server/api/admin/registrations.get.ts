@@ -3,7 +3,7 @@ import { getDB, requireAdmin } from '../../utils/cloudflare'
 // GET /api/admin/registrations?eventId=xxx        header: x-admin-token
 // GET /api/admin/registrations?eventId=xxx&format=csv
 export default defineEventHandler(async (event) => {
-  requireAdmin(event)
+  await requireAdmin(event)
   const q = getQuery(event)
   if (!q.eventId) throw createError({ statusCode: 400, statusMessage: 'eventId is required' })
 
