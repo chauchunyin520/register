@@ -76,7 +76,7 @@ async function register() {
           </select>
         </label>
         <button type="submit" class="btn block" :disabled="sending">
-          {{ sending ? '提交緊…' : '提交報名（免費）' }}
+          <span v-if="sending" class="spinner"></span>{{ sending ? '提交緊…' : '提交報名（免費）' }}
         </button>
         <p v-if="error" class="alert err">{{ error }}</p>
       </form>
