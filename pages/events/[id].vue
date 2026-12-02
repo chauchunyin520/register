@@ -1,33 +1,6 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
 
-const adminToken = ref('')
-const posterMsg = ref('')
-const uploading = ref(false)
-
-async function uploadPoster(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  posterMsg.value = ''
-  uploading.value = true
-  try {
-    const fd = new FormData()
-    fd.append('file', file)
-    await $fetch(`/api/admin/events/${route.params.id}/poster`, {
-      method: 'POST',
-      headers: { 'x-admin-token': adminToken.value },
-      body: fd
-    })
-    posterMsg.value = '✅ 海報已上載，重新整理頁面就會見到'
-  } catch (err: any) {
-    posterMsg.value = `❌ ${err?.data?.statusMessage || '上載失敗'}`
-  } finally {
-    uploading.value = false
-    input.value = ''
-  }
-}
-
 const route = useRoute()
 const { data: allEvents } = await useFetch<any[]>('/api/events')
 const ev = computed(() => allEvents.value?.find((e: any) => e.id === route.params.id))
@@ -95,17 +68,6 @@ async function register() {
       </template>
     </section>
 
-    <section class="panel" style="margin-top:1.25rem">
-      <h1 style="font-size:1.15rem">管理員：活動海報</h1>
-      <label class="field">
-        管理員 Token
-        <input v-model="adminToken" type="password" autocomplete="off" placeholder="NUXT_ADMIN_TOKEN" />
-      </label>
-      <label class="field">
-        選擇海報圖片（PNG／JPEG／WebP／GIF，最大 5MB）
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading || !adminToken" @change="uploadPoster" />
-      </label>
-      <p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p>
-    </section>
+
   </main>
 </template>
