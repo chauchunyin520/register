@@ -1,8 +1,11 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin' })
 
+const { isAdmin } = useAdminState()
+
 async function logout() {
   await $fetch('/api/admin/logout', { method: 'POST' })
+  isAdmin.value = false
   await navigateTo('/')
 }
 </script>
