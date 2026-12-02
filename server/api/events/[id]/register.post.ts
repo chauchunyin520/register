@@ -62,16 +62,16 @@ export default defineEventHandler(async (event) => {
   let status = 'confirmed'
   try {
     const confirmed = await db.prepare(`
-      INSERT INTO registrations (id, event_id, email, status)
-      SELECT ?, ?, ?, 'confirmed'
+      INSERT INTO registrations (id, event_id, email, staff_name, group_name, unit_code, grade, status)
+      SELECT ?, ?, ?, ?, ?, ?, ?, 'confirmed'
       WHERE (SELECT COUNT(*) FROM registrations
              WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?
-    `).bind(id, eventId, email, eventId, ev.capacity).run()
+    `).bind(id, eventId, email, staffName, groupName, unitCode, grade, eventId, ev.capacity).run()
 
     if (!confirmed.meta?.changes) {
       await db.prepare(
-        `INSERT INTO registrations (id, event_id, email, status) VALUES (?, ?, ?, 'waitlisted')`
-      ).bind(id, eventId, email).run()
+        `INSERT INTO registrations (id, event_id, email, staff_name, group_name, unit_code, grade, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'waitlisted')`
+      ).bind(id, eventId, email, staffName, groupName, unitCode, grade).run()
       status = 'waitlisted'
     }
   } catch (e: any) {
