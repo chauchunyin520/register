@@ -56,6 +56,8 @@ a:hover { text-decoration: underline; }
 }
 .event-card:hover { transform: translateY(-2px); }
 .event-card h2 { margin: 0; font-size: 1.15rem; line-height: 1.35; }
+.event-card .poster { width: calc(100% + 2.5rem); margin: -1.25rem -1.25rem .25rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius) var(--radius) 0 0; display: block; }
+.panel .poster-banner { width: 100%; border-radius: 10px; margin-bottom: 1rem; display: block; }
 .event-card .meta { color: var(--muted); font-size: .92rem; margin: 0; }
 .event-card .desc { color: var(--muted); font-size: .95rem; margin: 0; flex: 1; }
 
