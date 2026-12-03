@@ -138,3 +138,9 @@ input:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color
   .panel, .event-card { animation: none; }
   .spinner { animation-duration: 1.6s; }
 }
+
+/* --- Print: hide site chrome so roster pages print clean --- */
+@media print {
+  .site-header, .site-footer { display: none !important; }
+  body { background: #fff; }
+}
