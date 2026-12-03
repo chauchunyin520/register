@@ -5,6 +5,7 @@ import { GROUPS, UNIT_CODES, GRADES } from '../../shared/registration-options'
 const route = useRoute()
 const { data: allEvents } = await useFetch<any[]>('/api/events')
 const ev = computed(() => allEvents.value?.find((e: any) => e.id === route.params.id))
+const showForm = ref(false)
 const email = ref('')
 const staffName = ref('')
 const groupName = ref('')
@@ -45,7 +46,12 @@ async function register() {
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
       <p class="meta">免費活動 · 填妥以下資料，報名成功會即時出簽到 QR code</p>
 
-      <form v-if="!result" @submit.prevent="register">
+      <div v-if="!result && !showForm" style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem">
+        <button type="button" class="btn" style="flex:1;min-width:150px" @click="showForm = true">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '立即報名' }}</button>
+        <NuxtLink to="/" class="btn" style="flex:1;min-width:150px;text-align:center;background:var(--surface);color:var(--text);border:1px solid var(--border);text-decoration:none">退出</NuxtLink>
+      </div>
+
+      <form v-if="!result && showForm" @submit.prevent="register">
         <label class="field">
           同工姓名
           <input v-model="staffName" type="text" required placeholder="請輸入姓名" autocomplete="name" />
@@ -79,6 +85,7 @@ async function register() {
           <span v-if="sending" class="spinner"></span>{{ sending ? '提交緊…' : '提交報名（免費）' }}
         </button>
         <p v-if="error" class="alert err">{{ error }}</p>
+        <p style="margin-top:.9rem"><a href="#" @click.prevent="showForm = false" style="color:var(--muted)">← 返回</a></p>
       </form>
 
       <template v-else>
