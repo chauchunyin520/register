@@ -377,3 +377,7 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
   .event-card .poster { width: 100%; }
   .event-card .card-side { width: 100%; }
 }
+
+/* Admin dashboard cards stay as a grid (not the public horizontal bars) */
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.dash-grid .event-card { flex-direction: column; }
