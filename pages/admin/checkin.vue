@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'admin' })
+definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 // Staff check-in: scan with the phone camera or paste the QR content.
 // Login session cookie authenticates the API call — no token field here.
