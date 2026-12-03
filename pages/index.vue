@@ -29,16 +29,20 @@ function pct(e: any) {
     <section v-else class="event-grid">
       <article v-for="e in events" :key="e.id" class="event-card">
         <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster`" :alt="e.title" class="poster" loading="lazy" />
-        <h2>{{ e.title }}</h2>
-        <p class="meta">🕐 {{ fmtDate(e.starts_at) }}</p>
-        <p v-if="e.location" class="meta">📍 {{ e.location }}</p>
-        <p v-if="e.description" class="desc">{{ e.description }}</p>
-        <div class="seats" :class="{ full: e.seatsLeft === 0, low: e.seatsLeft > 0 && e.seatsLeft <= 10 }">
-          <span v-if="e.seatsLeft > 0">剩餘名額：{{ e.seatsLeft }} / {{ e.capacity }}</span>
-          <span v-else>名額已滿，可加入候補</span>
-          <div class="bar"><i :style="{ width: pct(e) + '%' }" /></div>
+        <div class="card-main">
+          <h2>{{ e.title }}</h2>
+          <p class="meta">🕐 {{ fmtDate(e.starts_at) }}</p>
+          <p v-if="e.location" class="meta">📍 {{ e.location }}</p>
+          <p v-if="e.description" class="desc">{{ e.description }}</p>
         </div>
-        <NuxtLink class="btn" :to="`/events/${e.id}`">詳情及報名</NuxtLink>
+        <div class="card-side">
+          <div class="seats" :class="{ full: e.seatsLeft === 0, low: e.seatsLeft > 0 && e.seatsLeft <= 10 }">
+            <span v-if="e.seatsLeft > 0">剩餘名額：{{ e.seatsLeft }} / {{ e.capacity }}</span>
+            <span v-else>名額已滿，可加入候補</span>
+            <div class="bar"><i :style="{ width: pct(e) + '%' }" /></div>
+          </div>
+          <NuxtLink class="btn" :to="`/events/${e.id}`">詳情及報名</NuxtLink>
+        </div>
       </article>
     </section>
   </main>
