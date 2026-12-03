@@ -88,7 +88,7 @@ async function register() {
         <p style="margin-top:.9rem"><a href="#" @click.prevent="showForm = false" style="color:var(--muted)">← 返回</a></p>
       </form>
 
-      <template v-else>
+      <template v-if="result">
         <p v-if="result.status === 'confirmed'" class="alert ok">
           ✅ 報名成功！請截圖保存以下 QR code，活動當日出示簽到。
         </p>
