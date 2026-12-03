@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'admin' })
+definePageMeta({ middleware: 'admin', layout: false })
 
 const route = useRoute()
 const eventId = computed(() => String(route.query.eventId || ''))
