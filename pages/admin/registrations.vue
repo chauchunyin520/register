@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'admin' })
+definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const { data: events } = await useFetch<any[]>('/api/admin/events')
 const selectedId = ref('')
