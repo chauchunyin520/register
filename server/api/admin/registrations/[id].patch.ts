@@ -1,0 +1,62 @@
+import { getDB, getKV, requireAdmin } from '../../../utils/cloudflare'
+
+// PATCH /api/admin/registrations/:id  body: { status }
+// Admin status management with the same seat rules as the public flows:
+// - promoting to confirmed needs a free seat (checked against capacity)
+// - freeing a confirmed/checked-in seat (cancel or demote to waitlist)
+//   promotes the earliest waitlisted registration, excluding the moved one
+// - checked_in can only come from confirmed (or stay checked_in)
+const STATUSES = ['confirmed', 'waitlisted', 'checked_in', 'cancelled']
+
+export default defineEventHandler(async (event) => {
+  await requireAdmin(event)
+  const id = getRouterParam(event, 'id')
+  const body = await readBody(event)
+  const next = String(body?.status || '')
+  if (!STATUSES.includes(next)) {
+    throw createError({ statusCode: 400, statusMessage: '狀態不正確' })
+  }
+  const db = getDB(event)
+  const reg = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(id).first()
+  if (!reg) throw createError({ statusCode: 404, statusMessage: '找不到報名紀錄' })
+  if (reg.status === next) return { ...reg, promoted: null }
+
+  const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
+  const occupiesSeat = (s: string) => s === 'confirmed' || s === 'checked_in'
+  let promoted: string | null = null
+
+  if (next === 'checked_in' && reg.status !== 'confirmed') {
+    throw createError({ statusCode: 400, statusMessage: '只有已確認的報名可以簽到' })
+  }
+  if (next === 'confirmed' && !occupiesSeat(reg.status as string)) {
+    const { results } = await db.prepare(
+      `SELECT COUNT(*) AS c FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')`
+    ).bind(reg.event_id).all()
+    const taken = Number((results[0] as any)?.c || 0)
+    if (ev && taken >= Number(ev.capacity)) {
+      throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
+    }
+  }
+
+  const checkedInAt = next === 'checked_in' ? (reg.checked_in_at || new Date().toISOString()) : reg.checked_in_at
+  await db.prepare('UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ?')
+    .bind(next, next === 'checked_in' ? checkedInAt : reg.checked_in_at, id).run()
+
+  // A seat was freed: promote the earliest waitlisted (other than this row).
+  if (occupiesSeat(reg.status as string) && !occupiesSeat(next)) {
+    const nextInLine = await db.prepare(
+      `SELECT id FROM registrations WHERE event_id = ? AND status = 'waitlisted' AND id != ?
+       ORDER BY created_at ASC LIMIT 1`
+    ).bind(reg.event_id, id).first()
+    if (nextInLine) {
+      await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(nextInLine.id).run()
+      promoted = String(nextInLine.id)
+    }
+  }
+
+  const kv = getKV(event)
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* cache is best-effort */ } }
+
+  const updated = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(id).first()
+  return { ...updated, promoted }
+})
