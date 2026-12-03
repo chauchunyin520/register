@@ -30,6 +30,31 @@ watch(selectedId, load)
 const csvUrl = computed(() => selectedId.value
   ? `/api/admin/registrations?eventId=${encodeURIComponent(selectedId.value)}&format=csv`
   : '')
+
+const filter = ref('all')
+const statusOptions = ['confirmed', 'checked_in', 'waitlisted', 'cancelled']
+const filteredRows = computed(() => filter.value === 'all'
+  ? rows.value
+  : rows.value.filter(r => r.status === filter.value))
+const counts = computed(() => {
+  const c: Record<string, number> = { all: rows.value.length }
+  for (const r of rows.value) c[r.status] = (c[r.status] || 0) + 1
+  return c
+})
+const confirmedCount = computed(() => (counts.value.confirmed || 0) + (counts.value.checked_in || 0))
+
+async function changeStatus(r: any, next: string) {
+  if (next === r.status) return
+  error.value = ''
+  try {
+    const updated: any = await $fetch(`/api/admin/registrations/${r.id}`, { method: 'PATCH', body: { status: next } })
+    Object.assign(r, updated)
+    if (updated.promoted) await load()
+  } catch (e: any) {
+    error.value = e?.data?.statusMessage || '更改狀態失敗'
+    await load()
+  }
+}
 </script>
 
 <template>
@@ -49,7 +74,14 @@ const csvUrl = computed(() => selectedId.value
       <p v-if="error" class="alert err">{{ error }}</p>
 
       <template v-if="selectedId && !loading && !error">
-        <p class="meta">共 {{ rows.length }} 個報名 · <a :href="csvUrl">下載 CSV</a></p>
+        <p class="meta">共 {{ rows.length }} 個報名 · 確認名單 {{ confirmedCount }} 人 · <a :href="csvUrl">下載 CSV</a> · <NuxtLink :to="`/admin/print?eventId=${selectedId}`" target="_blank">確認名單／下載 PDF</NuxtLink></p>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem">
+          <button v-for="f in [{k:'all',label:'全部'},{k:'confirmed',label:'已確認'},{k:'checked_in',label:'已簽到'},{k:'waitlisted',label:'候補'},{k:'cancelled',label:'已取消'}]" :key="f.k" type="button"
+            @click="filter = f.k"
+            :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${filter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
+            {{ f.label }}（{{ counts[f.k] || 0 }}）
+          </button>
+        </div>
         <div style="overflow-x:auto">
           <table style="border-collapse:collapse;width:100%;font-size:.92rem">
             <thead>
@@ -65,17 +97,21 @@ const csvUrl = computed(() => selectedId.value
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in rows" :key="r.id">
+              <tr v-for="r in filteredRows" :key="r.id">
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.staff_name || '—' }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.email }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.group_name || '—' }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.unit_code || '—' }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.grade || '—' }}</td>
-                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ statusLabel[r.status] || r.status }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">
+                  <select :value="r.status" @change="changeStatus(r, ($event.target as HTMLSelectElement).value)" style="padding:.3rem .4rem;border:1px solid var(--border);border-radius:8px;background:#fff">
+                    <option v-for="st in statusOptions" :key="st" :value="st">{{ statusLabel[st] }}</option>
+                  </select>
+                </td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.created_at }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.checked_in_at || '—' }}</td>
               </tr>
-              <tr v-if="!rows.length">
+              <tr v-if="!filteredRows.length">
                 <td colspan="9" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">暫時未有人報名</td>
               </tr>
             </tbody>
