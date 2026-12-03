@@ -24,6 +24,9 @@ function b64url(bytes: Uint8Array): string {
 // QR token = registrationId + '.' + HMAC-SHA256(registrationId) in base64url.
 // The QR code itself carries no personal data (no email).
 export async function signToken(registrationId: string, secret: string): Promise<string> {
+  // Fail closed: with an empty secret anyone could forge QR tokens, so
+  // refuse to sign at all instead of signing with an empty key.
+  if (!secret) throw createError({ statusCode: 500, statusMessage: 'NUXT_CHECKIN_SECRET is not configured' })
   const key = await crypto.subtle.importKey(
     'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
   )
@@ -32,6 +35,8 @@ export async function signToken(registrationId: string, secret: string): Promise
 }
 
 export async function verifyToken(token: string, secret: string): Promise<string | null> {
+  // Fail closed: an empty secret must never verify a token.
+  if (!secret) return null
   const [id, sig] = (token || '').split('.')
   if (!id || !sig) return null
   const expected = await signToken(id, secret)
@@ -51,6 +56,8 @@ export const SESSION_COOKIE = 'admin_session'
 const SESSION_TTL_SECONDS = 8 * 60 * 60
 
 export async function createSessionValue(secret: string): Promise<string> {
+  // Fail closed: a session signed with an empty secret would be forgeable.
+  if (!secret) throw createError({ statusCode: 500, statusMessage: 'NUXT_CHECKIN_SECRET is not configured' })
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS
   const signed = await signToken(`admin:${exp}`, secret)
   return signed.slice('admin:'.length) // "<exp>.<sig>"
