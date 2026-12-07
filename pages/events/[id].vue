@@ -16,12 +16,11 @@ const groupName = ref('')
 const unitCode = ref('')
 const grade = ref('')
 const result = ref<any>(null)
-const error = ref('')
+const { error, flashError } = useToast()
 const sending = ref(false)
 const qrDataUrl = ref('')
 
 async function register() {
-  error.value = ''
   sending.value = true
   try {
     result.value = await $fetch(`/api/events/${route.params.id}/register`, {
@@ -32,7 +31,7 @@ async function register() {
       qrDataUrl.value = await QRCode.toDataURL(result.value.qrToken, { width: 260 })
     }
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '報名失敗，請再試一次'
+    flashError(e?.data?.statusMessage || '報名失敗，請再試一次')
   } finally {
     sending.value = false
   }
@@ -43,7 +42,12 @@ async function register() {
   <main class="container">
     <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
 
-    <section class="panel wide">
+    <section v-if="!ev" class="panel wide">
+      <h1>活動未開放報名</h1>
+      <p class="meta">呢個活動暫時未開放報名（可能仲係編輯中），請稍後再嚟。</p>
+      <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
+    </section>
+    <section v-else class="panel wide">
       <img v-if="ev?.poster_key" :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" :alt="ev.title" class="poster-banner" />
       <h1>{{ ev?.title || '活動報名' }}</h1>
       <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
@@ -88,7 +92,7 @@ async function register() {
         <button type="submit" class="btn block" :disabled="sending">
           <span v-if="sending" class="spinner"></span>{{ sending ? '提交緊…' : '提交報名（免費）' }}
         </button>
-        <p v-if="error" class="alert err">{{ error }}</p>
+        <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
         <p style="margin-top:.9rem"><a href="#" @click.prevent="showForm = false" style="color:var(--muted)">← 返回</a></p>
       </form>
 
