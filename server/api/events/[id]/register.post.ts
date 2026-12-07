@@ -2,6 +2,7 @@ import { getDB, getKV, signToken } from '../../../utils/cloudflare'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import QRCode from 'qrcode'
 import { GROUPS, UNIT_CODES, GRADES } from '../../../../shared/registration-options'
+import { googleCalendarUrl } from '../../../../shared/calendar'
 
 // POST /api/events/:id/register  body: { email }
 // Free event, email is the only required field.
@@ -104,11 +105,12 @@ export default defineEventHandler(async (event) => {
   try {
     const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
     const base64 = qrPng.split(',')[1] || ''
+    const calUrl = googleCalendarUrl({ title: ev.title, startsAt: ev.starts_at, location: ev.location, description: ev.description || '' })
     const subject = status === 'confirmed'
       ? `【報名成功】${ev.title} — 請保存 QR code 簽到`
       : `【已加入候補】${ev.title}`
     const bodyHtml = status === 'confirmed'
-      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p>`
+      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p><p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p>`
       : `<p>${staffName}，你好！</p><p>「${ev.title}」名額已滿，你已加入候補名單。有空位嗰陣會按次序自動補上，並再用電郵通知你。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p>`
     await sendMail({
       to: email, subject, html: bodyHtml,
