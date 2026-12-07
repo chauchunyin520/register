@@ -28,7 +28,7 @@ function pct(e: any) {
 
     <section v-else class="event-grid">
       <article v-for="e in events" :key="e.id" class="event-card">
-        <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster`" :alt="e.title" class="poster" loading="lazy" />
+        <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" class="poster" loading="lazy" />
         <div class="card-main">
           <h2>{{ e.title }}</h2>
           <p class="meta">🕐 {{ fmtDate(e.starts_at) }}</p>
