@@ -4,18 +4,16 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 const events = ref<any[]>([])
 const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
 const showCreate = ref(false)
-const error = ref('')
-const notice = ref('')
+const { notice, error, flashNotice, flashError } = useToast()
 const busy = ref(false)
 
-const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
+const statusLabel: Record<string, string> = { draft: '編輯中', open: '開放報名', closed: '已截止', cancelled: '已取消' }
 
 async function load() {
-  error.value = ''
   try {
     events.value = await $fetch<any[]>('/api/admin/events')
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '載入活動失敗'
+    flashError(e?.data?.statusMessage || '載入活動失敗')
   }
 }
 await load()
@@ -23,15 +21,15 @@ await load()
 // --- create form ---
 const form = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 50, closesAt: '' })
 async function create() {
-  notice.value = ''; error.value = ''; busy.value = true
+  busy.value = true
   try {
     await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
-    notice.value = `✅ 已新增活動「${form.title}」`
+    flashNotice(`✅ 已新增活動「${form.title}」（編輯中，唔會喺前台顯示）`)
     showCreate.value = false
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
     await load()
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '新增失敗'
+    flashError(e?.data?.statusMessage || '新增失敗')
   } finally { busy.value = false }
 }
 
@@ -60,39 +58,44 @@ function startEdit(e: any) {
   edit.capacity = e.capacity; edit.closesAt = toLocalInput(e.closes_at); edit.status = e.status
 }
 async function saveEdit() {
-  notice.value = ''; error.value = ''; busy.value = true
+  busy.value = true
   try {
     await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit, startsAt: toISO(edit.startsAt), closesAt: toISO(edit.closesAt) } })
-    notice.value = '✅ 活動設定已儲存'
+    flashNotice('✅ 活動設定已儲存')
     editId.value = ''
     await load()
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '儲存失敗'
+    flashError(e?.data?.statusMessage || '儲存失敗')
   } finally { busy.value = false }
 }
 async function confirmModal() {
   if (!modal.value) return
   const { type, event: e } = modal.value
-  notice.value = ''; error.value = ''; busy.value = true
+  busy.value = true
   try {
     if (type === 'duplicate') {
       const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST' })
-      notice.value = `✅ 已複製活動「${copy.title}」，記得改返時間`
+      flashNotice(`✅ 已複製活動「${copy.title}」（編輯中），記得改返時間`)
     } else {
       await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
-      notice.value = `✅ 已刪除活動「${e.title}」`
+      flashNotice(`✅ 已刪除活動「${e.title}」`)
       if (editId.value === e.id) editId.value = ''
     }
     await load()
     modal.value = null
   } catch (err: any) {
     modal.value = null
-    error.value = err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : '刪除失敗')
+    flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : '刪除失敗'))
   } finally { busy.value = false }
 }
 
 // --- poster upload (per edited event) ---
 const posterMsg = ref('')
+let posterMsgTimer: any = null
+watch(posterMsg, (v) => {
+  clearTimeout(posterMsgTimer)
+  if (v) posterMsgTimer = setTimeout(() => { posterMsg.value = '' }, 4000)
+})
 const uploading = ref(false)
 async function uploadPoster(e: Event) {
   const input = e.target as HTMLInputElement
@@ -123,8 +126,8 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <p>新增活動、改設定（時間、地點、名額、狀態）、上載海報，全部喺呢度處理。</p>
     </section>
 
-    <p v-if="notice" class="alert ok">{{ notice }}</p>
-    <p v-if="error" class="alert err">{{ error }}</p>
+    <Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition>
+    <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
 
     <section class="panel" style="max-width:760px;margin-bottom:1.5rem">
       <h1 style="font-size:1.2rem">📋 現有活動（{{ events.length }}）</h1>
@@ -152,6 +155,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <label class="field">報名截止時間<input v-model="edit.closesAt" type="datetime-local" /></label>
           <label class="field">狀態
             <select v-model="edit.status" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+              <option value="draft">編輯中（唔會喺前台顯示）</option>
               <option value="open">開放報名</option>
               <option value="closed">已截止（唔再收報名）</option>
               <option value="cancelled">已取消</option>
@@ -160,7 +164,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB）
             <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading" @change="uploadPoster" />
           </label>
-          <p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p>
+          <Transition name="toast"><p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
           <div style="display:flex;gap:.5rem">
             <button type="submit" class="btn" :disabled="busy">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
             <button type="button" class="btn secondary" @click="editId = ''">收起</button>
@@ -182,6 +186,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
         <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+        <p class="meta">新增嘅活動預設係「編輯中」，唔會喺前台顯示；檢查好之後喺下面「編輯設定」改做「開放報名」。</p>
         <button type="submit" class="btn block" :disabled="busy">{{ busy ? '處理緊…' : '新增活動' }}</button>
       </form>
     </section>
