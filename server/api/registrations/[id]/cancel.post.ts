@@ -1,5 +1,6 @@
-import { getDB, getKV, verifyToken } from '../../../utils/cloudflare'
+import { getDB, getKV, signToken, verifyToken } from '../../../utils/cloudflare'
 import { sendMail, fmtHKT } from '../../../utils/mail'
+import QRCode from 'qrcode'
 
 // POST /api/registrations/:id/cancel  body: { token }
 // The QR token doubles as the owner's proof, so no login is needed to cancel.
@@ -34,13 +35,19 @@ export default defineEventHandler(async (event) => {
       await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(next.id).run()
       promoted = next.email
       // Tell the promoted person they now have a confirmed seat (best-effort).
+      // Attach their QR code: a waitlisted person never got one by email, so
+      // "show your original QR" would otherwise leave them with nothing to show.
       try {
         const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
         if (ev) {
+          const qrToken = await signToken(String(next.id), config.checkinSecret)
+          const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
+          const base64 = qrPng.split(',')[1] || ''
           await sendMail({
             to: String(next.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
-            html: `<p>${next.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示你原本嘅 QR code 簽到。</p>`
+            html: `<p>${next.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
+            attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
         }
       } catch { /* email failure must never fail the cancel */ }
