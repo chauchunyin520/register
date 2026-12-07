@@ -45,12 +45,20 @@ export const adminCreateEvent = async (event: any) => {
   }
   const id = `evt-${crypto.randomUUID().slice(0, 8)}`
   const db = getDB(event)
-  await db.prepare(
-    `INSERT INTO events (id, title, description, starts_at, location, capacity, closes_at, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`
-  ).bind(id, title, String(body?.description || '').trim() || null,
-    new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
-    capacity, closesAt ? new Date(closesAt).toISOString() : null).run()
+  // New events start as 'draft' (not published) until an admin sets them open.
+  try {
+    await db.prepare(
+      `INSERT INTO events (id, title, description, starts_at, location, capacity, closes_at, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'draft')`
+    ).bind(id, title, String(body?.description || '').trim() || null,
+      new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
+      capacity, closesAt ? new Date(closesAt).toISOString() : null).run()
+  } catch (e: any) {
+    if (/CHECK constraint/i.test(String(e?.message || ''))) {
+      throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0006（加入「編輯中」狀態）' })
+    }
+    throw e
+  }
   await logAdmin(db, 'event_create', 'event', id, title)
   return { id }
 }
