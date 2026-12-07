@@ -1,0 +1,87 @@
+<script setup lang="ts">
+definePageMeta({ middleware: 'admin', layout: 'admin' })
+
+const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
+const eventId = ref('')
+const rows = ref<any[]>([])
+const loading = ref(false)
+
+const ev = computed(() => (adminEvents.value || []).find((e: any) => e.id === eventId.value))
+
+// Only confirmed + checked-in count as attending for the breakdowns.
+const attending = computed(() => rows.value.filter(r => r.status === 'confirmed' || r.status === 'checked_in'))
+const checkedIn = computed(() => rows.value.filter(r => r.status === 'checked_in'))
+const waitlisted = computed(() => rows.value.filter(r => r.status === 'waitlisted'))
+const cancelled = computed(() => rows.value.filter(r => r.status === 'cancelled'))
+const attendanceRate = computed(() => attending.value.length
+  ? Math.round(checkedIn.value.length / attending.value.length * 100) : 0)
+
+function breakdown(key: string) {
+  const m = new Map<string, number>()
+  for (const r of attending.value) {
+    const k = r[key] || '未填'
+    m.set(k, (m.get(k) || 0) + 1)
+  }
+  return [...m.entries()].sort((a, b) => b[1] - a[1])
+}
+const byGroup = computed(() => breakdown('group_name'))
+const byUnit = computed(() => breakdown('unit_code'))
+const byGrade = computed(() => breakdown('grade'))
+const maxCount = computed(() => Math.max(1, ...byGroup.value.map(x => x[1]), ...byUnit.value.map(x => x[1]), ...byGrade.value.map(x => x[1])))
+
+async function load() {
+  if (!eventId.value) return
+  loading.value = true
+  try {
+    rows.value = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: eventId.value } })
+  } catch { rows.value = [] } finally { loading.value = false }
+}
+
+watch(eventId, load)
+onMounted(() => {
+  const sorted = [...(adminEvents.value || [])].sort((a: any, b: any) => String(b.starts_at).localeCompare(String(a.starts_at)))
+  if (sorted.length) eventId.value = sorted[0].id
+})
+</script>
+
+<template>
+  <main class="container">
+    <section class="hero">
+      <h1>📊 參加者統計</h1>
+      <p>以已確認＋已簽到嘅參加者計，睇邊個組別、單位、職系嚟咗幾多人。</p>
+    </section>
+
+    <label class="field" style="max-width:420px">
+      活動
+      <select v-model="eventId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+        <option value="" disabled>請選擇活動</option>
+        <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}</option>
+      </select>
+    </label>
+
+    <template v-if="eventId && !loading">
+      <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span> · 名額 {{ ev.capacity }}</p>
+
+      <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.05rem;margin:.8rem 0 1.2rem">
+        <span>👥 參加者 <strong>{{ attending.length }}</strong></span>
+        <span>✅ 已簽到 <strong>{{ checkedIn.length }}</strong>（出席率 {{ attendanceRate }}%）</span>
+        <span>⏳ 候補 <strong>{{ waitlisted.length }}</strong></span>
+        <span>❌ 已取消 <strong>{{ cancelled.length }}</strong></span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.25rem">
+        <section v-for="blk in [{title:'組別', data: byGroup},{title:'單位代碼', data: byUnit},{title:'職系', data: byGrade}]" :key="blk.title" class="panel" style="max-width:none;padding:1.25rem">
+          <h2 style="margin:.1rem 0 .9rem;font-size:1.1rem">{{ blk.title }}</h2>
+          <p v-if="!blk.data.length" class="meta">暫時未有數據</p>
+          <div v-for="[label, n] in blk.data" :key="label" style="margin-bottom:.7rem">
+            <div style="display:flex;justify-content:space-between;font-size:.95rem;margin-bottom:.25rem">
+              <span>{{ label }}</span><strong>{{ n }} 人</strong>
+            </div>
+            <div class="seats"><div class="bar" style="height:9px"><i :style="{ width: Math.round(n / maxCount * 100) + '%' }" /></div></div>
+          </div>
+        </section>
+      </div>
+    </template>
+    <p v-if="loading" class="meta">載入緊…</p>
+  </main>
+</template>
