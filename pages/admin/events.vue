@@ -3,6 +3,7 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const events = ref<any[]>([])
 const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
+const posterVersion = ref<Record<string, number>>({})
 const showCreate = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -104,6 +105,9 @@ async function uploadPoster(e: Event) {
     fd.append('file', file)
     await $fetch(`/api/admin/events/${editId.value}/poster`, { method: 'POST', body: fd })
     posterMsg.value = '✅ 海報已上載'
+    // The poster URL never changes (same R2 key), so force a fresh fetch
+    // with a version query — otherwise the browser/CDN keeps the old image.
+    posterVersion.value[editId.value] = Date.now()
     await load()
   } catch (err: any) {
     posterMsg.value = `❌ ${err?.data?.statusMessage || '上載失敗'}`
@@ -128,7 +132,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <h1 style="font-size:1.2rem">📋 現有活動（{{ events.length }}）</h1>
       <div v-for="e in events" :key="e.id" style="border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1rem">
         <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap">
-          <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
+          <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster${posterVersion[e.id] ? `?v=${posterVersion[e.id]}` : ''}`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0">🕐 {{ e.starts_at }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
