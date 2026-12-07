@@ -13,6 +13,7 @@ const links = [
   { to: '/admin/events', label: '活動管理', icon: '🎪' },
   { to: '/admin/checkin', label: '簽到', icon: '📷' },
   { to: '/admin/live', label: '即時簽到', icon: '📡' },
+  { to: '/admin/stats', label: '參加者統計', icon: '📊' },
   { to: '/admin/registrations', label: '報名名單', icon: '📋' }
 ]
 function active(to: string) {
