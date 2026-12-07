@@ -14,6 +14,8 @@ export default defineEventHandler(async (event) => {
   if (!obj) throw createError({ statusCode: 404, statusMessage: '海報檔案唔存在' })
 
   setHeader(event, 'content-type', obj.httpMetadata?.contentType || 'image/png')
-  setHeader(event, 'cache-control', 'public, max-age=3600')
+  // Posters can be replaced by an admin, so keep the cache short — the
+  // admin page also cache-busts with ?v= after an upload.
+  setHeader(event, 'cache-control', 'public, max-age=300')
   return obj.body
 })
