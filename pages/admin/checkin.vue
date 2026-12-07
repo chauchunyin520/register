@@ -8,6 +8,11 @@ const message = ref('')
 const kind = ref<'ok' | 'warn' | 'err' | ''>('')
 const busy = ref(false)
 const lastResult = ref<any>(null)
+let msgTimer: any = null
+watch(message, (v) => {
+  clearTimeout(msgTimer)
+  if (v) msgTimer = setTimeout(() => { message.value = ''; kind.value = '' }, 4500)
+})
 const scanning = ref(false)
 let scanner: any = null
 
@@ -92,7 +97,7 @@ async function checkin() {
       <button class="btn block" :disabled="busy || !token" @click="checkin">
         {{ busy ? '處理緊…' : '簽到' }}
       </button>
-      <p v-if="message" class="alert" :class="kind">{{ message }}</p>
+      <Transition name="toast"><p v-if="message" class="alert" :class="kind">{{ message }}</p></Transition>
 
       <div v-if="lastResult" style="border:1px solid var(--border);border-radius:12px;padding:1rem 1.25rem;margin-top:1rem;text-align:left">
         <h2 style="margin:.1rem 0 .6rem;font-size:1.1rem">🎪 {{ lastResult.event?.title || '活動' }}</h2>
