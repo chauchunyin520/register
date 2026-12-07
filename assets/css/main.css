@@ -424,3 +424,9 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .progress-track { background: rgba(255, 255, 255, .18); }
 }
+
+/* --- Permanently blocked action (e.g. delete on an event with registrations):
+       clearly greyed out with a "not allowed" cursor — NOT the wait cursor,
+       which wrongly suggests the button is still loading. This must win over
+       the generic .btn[disabled] rule (cursor: wait) above. --- */
+.btn.is-locked:disabled { opacity: .4; cursor: not-allowed; }
