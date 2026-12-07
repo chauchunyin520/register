@@ -14,7 +14,8 @@ const links = [
   { to: '/admin/checkin', label: '簽到', icon: '📷' },
   { to: '/admin/live', label: '即時簽到', icon: '📡' },
   { to: '/admin/stats', label: '參加者統計', icon: '📊' },
-  { to: '/admin/registrations', label: '報名名單', icon: '📋' }
+  { to: '/admin/registrations', label: '報名名單', icon: '📋' },
+  { to: '/admin/audit', label: '操作記錄', icon: '📝' }
 ]
 function active(to: string) {
   return to === '/admin' ? route.path === '/admin' : route.path.startsWith(to)
