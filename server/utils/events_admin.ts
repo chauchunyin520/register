@@ -9,7 +9,9 @@ async function listEvents(db: any) {
       (SELECT COUNT(*) FROM registrations r
         WHERE r.event_id = e.id AND r.status IN ('confirmed','checked_in')) AS taken,
       (SELECT COUNT(*) FROM registrations r
-        WHERE r.event_id = e.id AND r.status = 'waitlisted') AS waitlisted
+        WHERE r.event_id = e.id AND r.status = 'waitlisted') AS waitlisted,
+      (SELECT COUNT(*) FROM registrations r
+        WHERE r.event_id = e.id) AS registrations
     FROM events e
     ORDER BY e.starts_at DESC
   `).all()
