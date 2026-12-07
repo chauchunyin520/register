@@ -4,7 +4,7 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 const { data: events } = await useFetch<any[]>('/api/admin/events')
 const selectedId = ref('')
 const rows = ref<any[]>([])
-const error = ref('')
+const { error, flashError } = useToast()
 const loading = ref(false)
 
 const statusLabel: Record<string, string> = {
@@ -13,13 +13,12 @@ const statusLabel: Record<string, string> = {
 
 async function load() {
   if (!selectedId.value) return
-  error.value = ''
   page.value = 1
   loading.value = true
   try {
     rows.value = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: selectedId.value } })
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '載入失敗'
+    flashError(e?.data?.statusMessage || '載入失敗')
     rows.value = []
   } finally {
     loading.value = false
@@ -72,13 +71,12 @@ const confirmedCount = computed(() => (counts.value.confirmed || 0) + (counts.va
 
 async function changeStatus(r: any, next: string) {
   if (next === r.status) return
-  error.value = ''
   try {
     const updated: any = await $fetch(`/api/admin/registrations/${r.id}`, { method: 'PATCH', body: { status: next } })
     Object.assign(r, updated)
     if (updated.promoted) await load()
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '更改狀態失敗'
+    flashError(e?.data?.statusMessage || '更改狀態失敗')
     await load()
   }
 }
@@ -98,7 +96,7 @@ async function changeStatus(r: any, next: string) {
       </label>
 
       <p v-if="loading" class="meta">載入緊…</p>
-      <p v-if="error" class="alert err">{{ error }}</p>
+      <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
 
       <template v-if="selectedId && !loading && !error">
         <p class="meta">共 {{ rows.length }} 個報名 · 確認名單 {{ confirmedCount }} 人 · <a :href="csvUrl">下載 CSV</a> · <a :href="checkinsCsvUrl">下載簽到記錄 CSV</a> · <NuxtLink :to="`/admin/print?eventId=${selectedId}`" target="_blank">確認名單／下載 PDF</NuxtLink></p>
