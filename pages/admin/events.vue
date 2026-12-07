@@ -23,7 +23,7 @@ const form = reactive({ title: '', description: '', startsAt: '', location: '', 
 async function create() {
   notice.value = ''; error.value = ''; busy.value = true
   try {
-    await $fetch('/api/admin/events', { method: 'POST', body: { ...form } })
+    await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
     notice.value = `✅ 已新增活動「${form.title}」`
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
     await load()
@@ -42,6 +42,14 @@ function toLocalInput(iso: string | null) {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+// datetime-local gives a naive "YYYY-MM-DDTHH:mm" with no offset.
+// The server runs in UTC and would read it as UTC, shifting the time +8h.
+// Convert it here in the browser, where it is correctly read as local time.
+function toISO(v: string) {
+  if (!v) return ''
+  const d = new Date(v)
+  return isNaN(d.getTime()) ? v : d.toISOString()
+}
 function startEdit(e: any) {
   editId.value = e.id
   edit.title = e.title; edit.description = e.description || ''
@@ -51,7 +59,7 @@ function startEdit(e: any) {
 async function saveEdit() {
   notice.value = ''; error.value = ''; busy.value = true
   try {
-    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit } })
+    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit, startsAt: toISO(edit.startsAt), closesAt: toISO(edit.closesAt) } })
     notice.value = '✅ 活動設定已儲存'
     editId.value = ''
     await load()
