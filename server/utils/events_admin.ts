@@ -1,4 +1,5 @@
 import { getDB, requireAdmin } from './cloudflare'
+import { logAdmin } from './audit'
 
 // Admin event management. The public GET /api/events only lists open events;
 // admins need every event (closed / cancelled included) with seat counts.
@@ -50,5 +51,6 @@ export const adminCreateEvent = async (event: any) => {
   ).bind(id, title, String(body?.description || '').trim() || null,
     new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
     capacity, closesAt ? new Date(closesAt).toISOString() : null).run()
+  await logAdmin(db, 'event_create', 'event', id, title)
   return { id }
 }
