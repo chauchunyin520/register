@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { isAdmin, refreshAdmin } = useAdminState()
 const token = ref('')
-const error = ref('')
+const { error, flashError } = useToast()
 const busy = ref(false)
 
 // Already logged in? The login page should go straight to the backend,
@@ -11,14 +11,13 @@ onMounted(async () => {
 })
 
 async function login() {
-  error.value = ''
   busy.value = true
   try {
     await $fetch('/api/admin/login', { method: 'POST', body: { token: token.value } })
     isAdmin.value = true
     await navigateTo('/admin')
   } catch (e: any) {
-    error.value = e?.data?.statusMessage || '登入失敗，請再試一次'
+    flashError(e?.data?.statusMessage || '登入失敗，請再試一次')
   } finally {
     busy.value = false
   }
@@ -36,7 +35,7 @@ async function login() {
           <input v-model="token" type="password" autocomplete="current-password" placeholder="輸入管理員 Token" />
         </label>
         <button type="submit" class="btn block" :disabled="busy || !token"><span v-if="busy" class="spinner"></span>{{ busy ? '登入緊…' : '登入' }}</button>
-        <p v-if="error" class="alert err">{{ error }}</p>
+        <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
       </form>
     </section>
   </main>
