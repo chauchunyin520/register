@@ -27,12 +27,18 @@ export default defineEventHandler(async (event) => {
   }
 
   const ext = (file.type || 'image/png').split('/')[1].replace('jpeg', 'jpg')
-  const key = `posters/${eventId}.${ext}`
+  // Versioned key: every upload gets a new URL, so browsers/CDN can never
+  // serve a stale poster on any page (public list, event page, admin list).
+  const key = `posters/${eventId}-${Date.now()}.${ext}`
   await bucket.put(key, file.data, { httpMetadata: { contentType: file.type || 'image/png' } })
+  const oldKey = (ev as any).poster_key as string | null
   await db.prepare('UPDATE events SET poster_key = ? WHERE id = ?').bind(key, eventId).run()
+  if (oldKey && oldKey !== key) {
+    try { await bucket.delete(oldKey) } catch { /* old poster cleanup is best-effort */ }
+  }
 
   const kv = getKV(event)
   if (kv) await kv.delete('cache:events:list')
 
-  return { eventId, poster_key: key, url: `/api/events/${eventId}/poster` }
+  return { eventId, poster_key: key, url: `/api/events/${eventId}/poster?k=${encodeURIComponent(key)}` }
 })
