@@ -1,4 +1,5 @@
 import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
+import { logAdmin } from '../../../../utils/audit'
 
 // POST /api/admin/events/:id/duplicate  (admin only)
 // One-click copy of an event: same description, location, capacity, times
@@ -40,5 +41,6 @@ export default defineEventHandler(async (event) => {
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
 
+  await logAdmin(db, 'event_duplicate', 'event', newId, `「${src.title}」→「${src.title}（副本）」`)
   return await db.prepare('SELECT * FROM events WHERE id = ?').bind(newId).first()
 })
