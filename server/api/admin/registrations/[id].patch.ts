@@ -1,5 +1,6 @@
-import { getDB, getKV, requireAdmin } from '../../../utils/cloudflare'
+import { getDB, getKV, requireAdmin, signToken } from '../../../utils/cloudflare'
 import { sendMail, fmtHKT } from '../../../utils/mail'
+import QRCode from 'qrcode'
 
 // PATCH /api/admin/registrations/:id  body: { status }
 // Admin status management with the same seat rules as the public flows:
@@ -52,13 +53,20 @@ export default defineEventHandler(async (event) => {
     if (nextInLine) {
       await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(nextInLine.id).run()
       promoted = String(nextInLine.id)
+      // Attach their QR code: a waitlisted person never got one by email, so
+      // "show your original QR" would otherwise leave them with nothing to show.
       try {
         const promotedRow = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(nextInLine.id).first()
         if (promotedRow && ev) {
+          const config = useRuntimeConfig(event)
+          const qrToken = await signToken(String(promotedRow.id), config.checkinSecret)
+          const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
+          const base64 = qrPng.split(',')[1] || ''
           await sendMail({
             to: String(promotedRow.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
-            html: `<p>${promotedRow.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示你原本嘅 QR code 簽到。</p>`
+            html: `<p>${promotedRow.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
+            attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
         }
       } catch { /* best-effort only */ }
