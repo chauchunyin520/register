@@ -5,6 +5,11 @@ const { isAdmin } = useAdminState()
 
 const sendingReminder = ref(false)
 const reminderResult = ref('')
+let reminderTimer: any = null
+watch(reminderResult, (v) => {
+  clearTimeout(reminderTimer)
+  if (v) reminderTimer = setTimeout(() => { reminderResult.value = '' }, 5000)
+})
 
 async function sendReminders() {
   sendingReminder.value = true
@@ -57,7 +62,7 @@ async function logout() {
         <h2>✉️ 活動前提醒</h2>
         <p class="desc">寄提醒信俾 24 小時內開場嘅活動嘅已確認參加者，每人最多寄一次。</p>
         <button class="btn" :disabled="sendingReminder" @click="sendReminders">{{ sendingReminder ? '寄送中…' : '寄出提醒' }}</button>
-        <p v-if="reminderResult" class="desc" style="margin-top:.5rem">{{ reminderResult }}</p>
+        <Transition name="toast"><p v-if="reminderResult" class="desc" style="margin-top:.5rem">{{ reminderResult }}</p></Transition>
       </article>
     </section>
     <p style="margin-top:1.5rem"><button class="btn secondary" @click="logout">登出</button></p>
