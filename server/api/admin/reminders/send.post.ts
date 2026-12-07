@@ -9,6 +9,8 @@ import { sendMail, fmtHKT} from '../../../utils/mail'
 export default defineEventHandler(async (event) => {
 await requireAdmin(event)
 const db = getDB(event)
+const config = useRuntimeConfig(event)
+const mailConfigured = Boolean((config as any).resendApiKey && (config as any).mailFrom)
 const now = Date.now()
 const in24h = now + 24 * 60 * 60 * 1000
 
@@ -42,5 +44,5 @@ n++
 sent += n
 details.push({ event: ev.title, sent: n})
 }
-return { checkedEvents: upcoming.length, sent, details, mailConfigured: true}
+return { checkedEvents: upcoming.length, sent, details, mailConfigured}
 })
