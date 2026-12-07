@@ -71,7 +71,6 @@ async function saveEdit() {
 async function confirmModal() {
   if (!modal.value) return
   const { type, event: e } = modal.value
-  modal.value = null
   notice.value = ''; error.value = ''; busy.value = true
   try {
     if (type === 'duplicate') {
@@ -83,7 +82,9 @@ async function confirmModal() {
       if (editId.value === e.id) editId.value = ''
     }
     await load()
+    modal.value = null
   } catch (err: any) {
+    modal.value = null
     error.value = err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : '刪除失敗')
   } finally { busy.value = false }
 }
@@ -147,7 +148,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
             <button class="btn secondary" @click="modal = { type: 'duplicate', event: e }">📋 複製活動</button>
-            <button class="btn secondary" @click="modal = { type: 'delete', event: e }">刪除</button>
+            <button class="btn secondary" :disabled="(e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
 
@@ -179,22 +180,29 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <p v-if="!events.length" class="meta">暫時未有任何活動，用上面個表格新增第一個啦。</p>
     </section>
     <Teleport to="body">
-      <div v-if="modal" class="modal-overlay" @click.self="modal = null">
+      <div v-if="modal" class="modal-overlay" @click.self="!busy && (modal = null)">
         <div class="modal-card" role="alertdialog" aria-modal="true">
-          <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : '複製活動？' }}</h2>
-          <p class="meta" style="margin:.2rem 0 1.2rem">
-            <template v-if="modal.type === 'delete'">
-              確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
-            </template>
-            <template v-else>
-              將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額、時間同海報都會一齊複製，新活動標題會加「（副本）」。
-            </template>
-          </p>
-          <div style="display:flex;justify-content:flex-end;gap:.6rem">
-            <button class="btn secondary" @click="modal = null">取消</button>
-            <button v-if="modal.type === 'delete'" class="btn danger" :disabled="busy" @click="confirmModal">{{ busy ? '刪除緊…' : '刪除' }}</button>
-            <button v-else class="btn" :disabled="busy" @click="confirmModal">{{ busy ? '複製緊…' : '複製' }}</button>
-          </div>
+          <template v-if="!busy">
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : '複製活動？' }}</h2>
+            <p class="meta" style="margin:.2rem 0 1.2rem">
+              <template v-if="modal.type === 'delete'">
+                確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
+              </template>
+              <template v-else>
+                將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額、時間同海報都會一齊複製，新活動標題會加「（副本）」。
+              </template>
+            </p>
+            <div style="display:flex;justify-content:flex-end;gap:.6rem">
+              <button class="btn secondary" @click="modal = null">取消</button>
+              <button v-if="modal.type === 'delete'" class="btn danger" @click="confirmModal">刪除</button>
+              <button v-else class="btn" @click="confirmModal">複製</button>
+            </div>
+          </template>
+          <template v-else>
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : '正在複製活動…' }}</h2>
+            <p class="meta" style="margin:.2rem 0 1rem">「{{ modal.event.title }}」，請稍候，唔好關閉視窗。</p>
+            <div class="progress-track" role="progressbar" aria-label="處理中"><div class="progress-bar" /></div>
+          </template>
         </div>
       </div>
     </Teleport>
