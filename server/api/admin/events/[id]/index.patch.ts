@@ -1,4 +1,5 @@
 import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
+import { logAdmin } from '../../../../utils/audit'
 
 // PATCH /api/admin/events/:id — update event settings.
 // body may include: title, description, startsAt, location, capacity, closesAt, status
@@ -57,6 +58,7 @@ export default defineEventHandler(async (event) => {
   await db.prepare(
     `UPDATE events SET title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ? WHERE id = ?`
   ).bind(next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status, id).run()
+  await logAdmin(db, 'event_update', 'event', id, next.title)
 
   const kv = getKV(event)
   if (kv) await kv.delete('cache:events:list')
