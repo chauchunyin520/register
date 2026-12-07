@@ -1,4 +1,5 @@
 import { getDB, getKV, verifyToken } from '../../../utils/cloudflare'
+import { sendMail, fmtHKT } from '../../../utils/mail'
 
 // POST /api/registrations/:id/cancel  body: { token }
 // The QR token doubles as the owner's proof, so no login is needed to cancel.
@@ -32,7 +33,17 @@ export default defineEventHandler(async (event) => {
     if (next) {
       await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(next.id).run()
       promoted = next.email
-      // TODO: email the promoted person (Resend), same hook as in register.post.ts
+      // Tell the promoted person they now have a confirmed seat (best-effort).
+      try {
+        const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
+        if (ev) {
+          await sendMail({
+            to: String(next.email),
+            subject: `【候補轉正】${ev.title} — 你已有確認名額`,
+            html: `<p>${next.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示你原本嘅 QR code 簽到。</p>`
+          })
+        }
+      } catch { /* email failure must never fail the cancel */ }
     }
   }
   return { cancelled: id, promoted }
