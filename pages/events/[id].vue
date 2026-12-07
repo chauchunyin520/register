@@ -39,7 +39,7 @@ async function register() {
   <main class="container">
     <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
 
-    <section class="panel">
+    <section class="panel wide">
       <img v-if="ev?.poster_key" :src="`/api/events/${ev.id}/poster`" :alt="ev.title" class="poster-banner" />
       <h1>{{ ev?.title || '活動報名' }}</h1>
       <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
@@ -51,7 +51,7 @@ async function register() {
         <NuxtLink to="/" class="btn" style="flex:1;min-width:150px;text-align:center;background:var(--surface);color:var(--text);border:1px solid var(--border);text-decoration:none">退出</NuxtLink>
       </div>
 
-      <form v-if="!result && showForm" @submit.prevent="register">
+      <form v-if="!result && showForm" class="form-grid" @submit.prevent="register">
         <label class="field">
           同工姓名
           <input v-model="staffName" type="text" required placeholder="請輸入姓名" autocomplete="name" />
