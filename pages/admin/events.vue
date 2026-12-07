@@ -3,6 +3,7 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const events = ref<any[]>([])
 const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
+const showCreate = ref(false)
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
@@ -26,6 +27,7 @@ async function create() {
   try {
     await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
     notice.value = `✅ 已新增活動「${form.title}」`
+    showCreate.value = false
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
     await load()
   } catch (e: any) {
@@ -123,19 +125,6 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <p v-if="error" class="alert err">{{ error }}</p>
 
     <section class="panel" style="max-width:760px;margin-bottom:1.5rem">
-      <h1 style="font-size:1.2rem">➕ 新增活動</h1>
-      <form @submit.prevent="create">
-        <label class="field">活動名稱<input v-model="form.title" type="text" required placeholder="例如：聖誕工作坊" /></label>
-        <label class="field">簡介<input v-model="form.description" type="text" placeholder="一句介紹（可留空）" /></label>
-        <label class="field">開始時間<input v-model="form.startsAt" type="datetime-local" required /></label>
-        <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
-        <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
-        <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
-        <button type="submit" class="btn block" :disabled="busy">{{ busy ? '處理緊…' : '新增活動' }}</button>
-      </form>
-    </section>
-
-    <section class="panel" style="max-width:760px">
       <h1 style="font-size:1.2rem">📋 現有活動（{{ events.length }}）</h1>
       <div v-for="e in events" :key="e.id" style="border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1rem">
         <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap">
@@ -177,7 +166,22 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
         </form>
       </div>
-      <p v-if="!events.length" class="meta">暫時未有任何活動，用上面個表格新增第一個啦。</p>
+      <p v-if="!events.length" class="meta">暫時未有任何活動，㩒下面「展開」新增第一個啦。</p>
+    </section>
+    <section class="panel" style="max-width:760px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
+        <h1 style="font-size:1.2rem;margin:0">➕ 新增活動</h1>
+        <button type="button" class="btn secondary" @click="showCreate = !showCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
+      </div>
+      <form v-if="showCreate" @submit.prevent="create" style="margin-top:1rem">
+        <label class="field">活動名稱<input v-model="form.title" type="text" required placeholder="例如：聖誕工作坊" /></label>
+        <label class="field">簡介<input v-model="form.description" type="text" placeholder="一句介紹（可留空）" /></label>
+        <label class="field">開始時間<input v-model="form.startsAt" type="datetime-local" required /></label>
+        <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
+        <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
+        <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+        <button type="submit" class="btn block" :disabled="busy">{{ busy ? '處理緊…' : '新增活動' }}</button>
+      </form>
     </section>
     <Teleport to="body">
       <div v-if="modal" class="modal-overlay" @click.self="!busy && (modal = null)">
