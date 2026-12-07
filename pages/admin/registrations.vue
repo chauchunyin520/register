@@ -31,6 +31,9 @@ watch(selectedId, load)
 const csvUrl = computed(() => selectedId.value
   ? `/api/admin/registrations?eventId=${encodeURIComponent(selectedId.value)}&format=csv`
   : '')
+const checkinsCsvUrl = computed(() => selectedId.value
+  ? `/api/admin/checkins?eventId=${encodeURIComponent(selectedId.value)}&format=csv`
+  : '')
 
 const filter = ref('all')
 const search = ref('')
@@ -98,7 +101,7 @@ async function changeStatus(r: any, next: string) {
       <p v-if="error" class="alert err">{{ error }}</p>
 
       <template v-if="selectedId && !loading && !error">
-        <p class="meta">共 {{ rows.length }} 個報名 · 確認名單 {{ confirmedCount }} 人 · <a :href="csvUrl">下載 CSV</a> · <NuxtLink :to="`/admin/print?eventId=${selectedId}`" target="_blank">確認名單／下載 PDF</NuxtLink></p>
+        <p class="meta">共 {{ rows.length }} 個報名 · 確認名單 {{ confirmedCount }} 人 · <a :href="csvUrl">下載 CSV</a> · <a :href="checkinsCsvUrl">下載簽到記錄 CSV</a> · <NuxtLink :to="`/admin/print?eventId=${selectedId}`" target="_blank">確認名單／下載 PDF</NuxtLink></p>
         <label class="field" style="margin:.6rem 0 0">
           搜尋
           <input v-model="search" type="search" placeholder="搜尋姓名、電郵、組別、單位、職系…" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff" />
