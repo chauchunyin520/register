@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
 import { GROUPS, UNIT_CODES, GRADES } from '../../shared/registration-options'
+import { googleCalendarUrl } from '../../shared/calendar'
 
 const route = useRoute()
 const { data: allEvents } = await useFetch<any[]>('/api/events')
 const ev = computed(() => allEvents.value?.find((e: any) => e.id === route.params.id))
 const showForm = ref(false)
+const calendarUrl = computed(() => ev.value
+  ? googleCalendarUrl({ title: ev.value.title, startsAt: ev.value.starts_at, location: ev.value.location, description: ev.value.description || '' })
+  : '')
 const email = ref('')
 const staffName = ref('')
 const groupName = ref('')
@@ -91,6 +95,9 @@ async function register() {
       <template v-if="result">
         <p v-if="result.status === 'confirmed'" class="alert ok">
           ✅ 報名成功！請截圖保存以下 QR code，活動當日出示簽到。
+        </p>
+        <p v-if="result.status === 'confirmed' && calendarUrl">
+          📅 <a :href="calendarUrl" target="_blank" rel="noopener">加入 Google 行事曆</a>
         </p>
         <p v-else-if="result.status === 'waitlisted'" class="alert warn">
           ⏳ 名額已滿，你已加入候補名單，有空位會按次序自動補上。
