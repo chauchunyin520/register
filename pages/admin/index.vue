@@ -3,6 +3,22 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const { isAdmin } = useAdminState()
 
+const sendingReminder = ref(false)
+const reminderResult = ref('')
+
+async function sendReminders() {
+  sendingReminder.value = true
+  reminderResult.value = ''
+  try {
+    const r: any = await $fetch('/api/admin/reminders/send', { method: 'POST' })
+    reminderResult.value = `已檢查 ${r.checkedEvents} 個活動，寄出 ${r.sent} 封提醒`
+  } catch (e: any) {
+    reminderResult.value = '寄送失敗：' + (e?.data?.statusMessage || e?.message || '未知錯誤')
+  } finally {
+    sendingReminder.value = false
+  }
+}
+
 async function logout() {
   await $fetch('/api/admin/logout', { method: 'POST' })
   isAdmin.value = false
@@ -36,6 +52,12 @@ async function logout() {
         <h2>📋 報名名單</h2>
         <p class="desc">睇每個活動嘅報名名單、簽到狀態，仲可以匯出 CSV。</p>
         <NuxtLink class="btn" to="/admin/registrations">睇名單</NuxtLink>
+      </article>
+      <article class="event-card">
+        <h2>✉️ 活動前提醒</h2>
+        <p class="desc">寄提醒信俾 24 小時內開場嘅活動嘅已確認參加者，每人最多寄一次。</p>
+        <button class="btn" :disabled="sendingReminder" @click="sendReminders">{{ sendingReminder ? '寄送中…' : '寄出提醒' }}</button>
+        <p v-if="reminderResult" class="desc" style="margin-top:.5rem">{{ reminderResult }}</p>
       </article>
     </section>
     <p style="margin-top:1.5rem"><button class="btn secondary" @click="logout">登出</button></p>
