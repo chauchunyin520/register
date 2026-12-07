@@ -1,5 +1,6 @@
 import { getDB, requireAdmin} from '../../../utils/cloudflare'
 import { sendMail, fmtHKT} from '../../../utils/mail'
+import { logAdmin } from '../../../utils/audit'
 
 // POST /api/admin/reminders/send (admin only)
 // Sends a day-before reminder to confirmed registrations of events that
@@ -44,5 +45,6 @@ n++
 sent += n
 details.push({ event: ev.title, sent: n})
 }
+await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒`)
 return { checkedEvents: upcoming.length, sent, details, mailConfigured}
 })
