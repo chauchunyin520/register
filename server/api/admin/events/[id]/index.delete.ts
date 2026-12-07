@@ -1,4 +1,5 @@
 import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
+import { logAdmin } from '../../../../utils/audit'
 
 // DELETE /api/admin/events/:id — only when nobody has registered.
 // Events with registrations should be cancelled instead (status), so the
@@ -23,6 +24,7 @@ export default defineEventHandler(async (event) => {
     if (bucket) { try { await bucket.delete(ev.poster_key) } catch { /* poster cleanup is best-effort */ } }
   }
   await db.prepare('DELETE FROM events WHERE id = ?').bind(id).run()
+  await logAdmin(db, 'event_delete', 'event', id, String(ev.title))
 
   const kv = getKV(event)
   if (kv) await kv.delete('cache:events:list')
