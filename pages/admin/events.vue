@@ -2,6 +2,7 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const events = ref<any[]>([])
+const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
@@ -67,27 +68,24 @@ async function saveEdit() {
     error.value = e?.data?.statusMessage || '儲存失敗'
   } finally { busy.value = false }
 }
-async function duplicateEvent(e: any) {
+async function confirmModal() {
+  if (!modal.value) return
+  const { type, event: e } = modal.value
+  modal.value = null
   notice.value = ''; error.value = ''; busy.value = true
   try {
-    const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST' })
-    notice.value = `✅ 已複製活動「${copy.title}」，記得改返時間`
+    if (type === 'duplicate') {
+      const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST' })
+      notice.value = `✅ 已複製活動「${copy.title}」，記得改返時間`
+    } else {
+      await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
+      notice.value = `✅ 已刪除活動「${e.title}」`
+      if (editId.value === e.id) editId.value = ''
+    }
     await load()
   } catch (err: any) {
-    error.value = err?.data?.statusMessage || '複製失敗'
+    error.value = err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : '刪除失敗')
   } finally { busy.value = false }
-}
-async function removeEvent(e: any) {
-  if (!confirm(`確定要刪除活動「${e.title}」？只有未有人報名嘅活動先刪到。`)) return
-  notice.value = ''; error.value = ''
-  try {
-    await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
-    notice.value = `✅ 已刪除活動「${e.title}」`
-    if (editId.value === e.id) editId.value = ''
-    await load()
-  } catch (err: any) {
-    error.value = err?.data?.statusMessage || '刪除失敗'
-  }
 }
 
 // --- poster upload (per edited event) ---
@@ -148,8 +146,8 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           </div>
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
-            <button class="btn secondary" @click="duplicateEvent(e)">📋 複製活動</button>
-            <button class="btn secondary" @click="removeEvent(e)">刪除</button>
+            <button class="btn secondary" @click="modal = { type: 'duplicate', event: e }">📋 複製活動</button>
+            <button class="btn secondary" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
 
@@ -180,5 +178,25 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       </div>
       <p v-if="!events.length" class="meta">暫時未有任何活動，用上面個表格新增第一個啦。</p>
     </section>
+    <Teleport to="body">
+      <div v-if="modal" class="modal-overlay" @click.self="modal = null">
+        <div class="modal-card" role="alertdialog" aria-modal="true">
+          <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : '複製活動？' }}</h2>
+          <p class="meta" style="margin:.2rem 0 1.2rem">
+            <template v-if="modal.type === 'delete'">
+              確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
+            </template>
+            <template v-else>
+              將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額、時間同海報都會一齊複製，新活動標題會加「（副本）」。
+            </template>
+          </p>
+          <div style="display:flex;justify-content:flex-end;gap:.6rem">
+            <button class="btn secondary" @click="modal = null">取消</button>
+            <button v-if="modal.type === 'delete'" class="btn danger" :disabled="busy" @click="confirmModal">{{ busy ? '刪除緊…' : '刪除' }}</button>
+            <button v-else class="btn" :disabled="busy" @click="confirmModal">{{ busy ? '複製緊…' : '複製' }}</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </main>
 </template>
