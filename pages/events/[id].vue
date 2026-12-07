@@ -44,7 +44,7 @@ async function register() {
     <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
 
     <section class="panel wide">
-      <img v-if="ev?.poster_key" :src="`/api/events/${ev.id}/poster`" :alt="ev.title" class="poster-banner" />
+      <img v-if="ev?.poster_key" :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" :alt="ev.title" class="poster-banner" />
       <h1>{{ ev?.title || '活動報名' }}</h1>
       <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
