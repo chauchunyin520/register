@@ -1,4 +1,5 @@
 import { getDB, getKV, requireAdmin } from '../../../utils/cloudflare'
+import { sendMail, fmtHKT } from '../../../utils/mail'
 
 // PATCH /api/admin/registrations/:id  body: { status }
 // Admin status management with the same seat rules as the public flows:
@@ -51,6 +52,16 @@ export default defineEventHandler(async (event) => {
     if (nextInLine) {
       await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(nextInLine.id).run()
       promoted = String(nextInLine.id)
+      try {
+        const promotedRow = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(nextInLine.id).first()
+        if (promotedRow && ev) {
+          await sendMail({
+            to: String(promotedRow.email),
+            subject: `【候補轉正】${ev.title} — 你已有確認名額`,
+            html: `<p>${promotedRow.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示你原本嘅 QR code 簽到。</p>`
+          })
+        }
+      } catch { /* best-effort only */ }
     }
   }
 
