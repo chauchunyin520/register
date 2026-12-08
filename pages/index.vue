@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fmtDateTime as fmtDate } from '../shared/dates'
 const page = ref(1)
 const limit = 10
 const { data } = await useFetch('/api/events', { query: { page, limit } })
@@ -6,14 +7,6 @@ const events = computed(() => data.value?.events || [])
 const total = computed(() => data.value?.total || 0)
 const totalPages = computed(() => data.value?.totalPages || 1)
 
-function fmtDate(iso: string) {
-  const d = new Date(iso)
-  return isNaN(d.getTime()) ? iso : d.toLocaleString('zh-HK', {
-    timeZone: 'Asia/Hong_Kong',
-    year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
-    hour: '2-digit', minute: '2-digit', hour12: false
-  })
-}
 function pct(e: any) {
   if (!e.capacity) return 0
   return Math.min(100, Math.round(((e.capacity - e.seatsLeft) / e.capacity) * 100))
