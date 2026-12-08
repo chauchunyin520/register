@@ -1,5 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin', layout: 'admin' })
+import { fmtDateTime } from '../../shared/dates'
 
 const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
 const eventId = ref('')
@@ -60,7 +61,7 @@ onMounted(() => {
     </label>
 
     <template v-if="eventId && !loading">
-      <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span> · 名額 {{ ev.capacity }}</p>
+      <p v-if="ev" class="meta">🕐 {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span> · 名額 {{ ev.capacity }}</p>
 
       <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.05rem;margin:.8rem 0 1.2rem">
         <span>👥 參加者 <strong>{{ attending.length }}</strong></span>
