@@ -4,8 +4,7 @@ import { GROUPS, UNIT_CODES, GRADES } from '../../shared/registration-options'
 import { googleCalendarUrl } from '../../shared/calendar'
 
 const route = useRoute()
-const { data: allEvents } = await useFetch<any[]>('/api/events')
-const ev = computed(() => allEvents.value?.find((e: any) => e.id === route.params.id))
+const { data: ev } = await useFetch<any>(`/api/events/${route.params.id}`)
 const showForm = ref(false)
 const calendarUrl = computed(() => ev.value
   ? googleCalendarUrl({ title: ev.value.title, startsAt: ev.value.starts_at, location: ev.value.location, description: ev.value.description || '' })
