@@ -1,12 +1,12 @@
-import { getDB, requireAdmin } from '../../../../utils/cloudflare'
+import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 
 // POST /api/admin/events/:id/archive  body: { archived: boolean }
 // Manual archiving: archived events are hidden from the admin event list
-// (and from the status counts) until the "已歸檔" filter is chosen.
+// (and from the status counts) until the "已歸檔" filter is chosen, and
+// from the public list and detail page as well.
 // Archiving never deletes anything and does not touch registrations;
-// it also does not change the public list (which already hides finished
-// events by time). Needs migration 0006 (archived column).
+// it does not change the event status. Needs migration 0006 (archived column).
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const id = getRouterParam(event, 'id')!
@@ -23,6 +23,10 @@ export default defineEventHandler(async (event) => {
     }
     throw e
   }
+  // The public list is cached in KV for 60s; clear it so the archived
+  // event disappears from the homepage immediately, not on next expiry.
+  const kv = getKV(event)
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
   await logAdmin(db, 'event_archive', 'event', id, `${ev.title} → ${archived ? '已歸檔' : '取消歸檔'}`)
   return { id, archived }
 })
