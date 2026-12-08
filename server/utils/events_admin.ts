@@ -30,6 +30,13 @@ async function hasArchivedColumn(db: any) {
   return (row?.n ?? 0) > 0
 }
 
+export async function hasDraftColumn(db: any) {
+  const row: any = await db.prepare(
+    `SELECT count(*) AS n FROM pragma_table_info('events') WHERE name = 'draft'`
+  ).first()
+  return (row?.n ?? 0) > 0
+}
+
 async function listEvents(db: any, where = '', args: any[] = [], limit?: number, offset?: number) {
   let sql = `
     SELECT e.*,
@@ -55,28 +62,36 @@ async function listEvents(db: any, where = '', args: any[] = [], limit?: number,
 // Without pagination params returns the plain array (used by admin
 // dropdowns on the stats / live / registrations / print pages). With
 // ?status=&page=&limit= returns { events, total, page, limit, totalPages,
-// counts, archivedEnabled }. Archived events are hidden by default; the
-// status filter value 'archived' lists only archived events.
+// counts, archivedEnabled, draftEnabled }. Archived events are hidden by
+// default; the status filter value 'archived' lists only archived events.
+// Draft events are hidden everywhere except the 'draft' filter, same idea.
 export const adminListEvents = async (event: any) => {
   await requireAdmin(event)
   const db = getDB(event)
   const query = getQuery(event)
+  const archivedEnabled = await hasArchivedColumn(db)
+  const draftEnabled = await hasDraftColumn(db)
   if (query.page === undefined && query.limit === undefined) {
     // Plain array for the admin dropdowns (stats / live / registrations /
-    // print). Archived events are hidden there too; unarchive an event
-    // first to see it in a dropdown again.
-    const archivedEnabled = await hasArchivedColumn(db)
-    return archivedEnabled ? listEvents(db, 'WHERE e.archived = 0') : listEvents(db)
+    // print). Archived and draft events are hidden there too; unarchive or
+    // publish an event first to see it in a dropdown again.
+    const conds: string[] = []
+    if (archivedEnabled) conds.push('e.archived = 0')
+    if (draftEnabled) conds.push('e.draft = 0')
+    return listEvents(db, conds.length ? `WHERE ${conds.join(' AND ')}` : '')
   }
-  const archivedEnabled = await hasArchivedColumn(db)
   const filter = String(query.status || 'all')
   const isArchivedView = filter === 'archived'
+  const isDraftView = filter === 'draft'
   const status = ['open', 'closed', 'cancelled'].includes(filter) ? filter : null
   const conds: string[] = []
   const args: any[] = []
   if (status) { conds.push('e.status = ?'); args.push(status) }
   if (archivedEnabled) {
     conds.push(isArchivedView ? 'e.archived = 1' : 'e.archived = 0')
+  }
+  if (draftEnabled) {
+    conds.push(isDraftView ? 'e.draft = 1' : 'e.draft = 0')
   }
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
   const limit = Math.min(50, Math.max(1, Number(query.limit) || 10))
@@ -88,32 +103,39 @@ export const adminListEvents = async (event: any) => {
   const totalPages = Math.max(1, Math.ceil(total / limit))
   if (page > totalPages) page = totalPages
   const events = await listEvents(db, where, args, limit, (page - 1) * limit)
-  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0, archived: 0 }
+  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0 }
+  const countWhere: string[] = []
+  if (archivedEnabled) countWhere.push('archived = 0')
+  if (draftEnabled) countWhere.push('draft = 0')
+  const countClause = countWhere.length ? `WHERE ${countWhere.join(' AND ')}` : ''
+  const { results } = await db.prepare(
+    `SELECT status, COUNT(*) AS n FROM events ${countClause} GROUP BY status`
+  ).all()
+  for (const r of results as any[]) {
+    counts[r.status] = r.n
+    counts.all += r.n
+  }
   if (archivedEnabled) {
-    const { results } = await db.prepare(
-      `SELECT status, COUNT(*) AS n FROM events WHERE archived = 0 GROUP BY status`
-    ).all()
-    for (const r of results as any[]) {
-      counts[r.status] = r.n
-      counts.all += r.n
-    }
     const archivedRow: any = await db.prepare(
       `SELECT COUNT(*) AS n FROM events WHERE archived = 1`
     ).first()
     counts.archived = archivedRow?.n ?? 0
-  } else {
-    const { results } = await db.prepare(
-      `SELECT status, COUNT(*) AS n FROM events GROUP BY status`
-    ).all()
-    for (const r of results as any[]) {
-      counts[r.status] = r.n
-      counts.all += r.n
-    }
   }
-  return { events, total, page, limit, totalPages, counts, archivedEnabled }
+  if (draftEnabled) {
+    const draftClause = archivedEnabled ? 'WHERE draft = 1 AND archived = 0' : 'WHERE draft = 1'
+    const draftRow: any = await db.prepare(
+      `SELECT COUNT(*) AS n FROM events ${draftClause}`
+    ).first()
+    counts.draft = draftRow?.n ?? 0
+  }
+  return { events, total, page, limit, totalPages, counts, archivedEnabled, draftEnabled }
 }
 
-// POST /api/admin/events  body: { title, description?, startsAt, location?, capacity, closesAt? }
+// POST /api/admin/events  body: { title, description?, startsAt, location?, capacity, closesAt?, draft? }
+// New events start as 'open'. With draft: true they are saved as drafts
+// instead: hidden from the public site until published (draft = 0).
+// Drafts need migration 0007; asking for one before it runs is a clear
+// error rather than silently publishing.
 export const adminCreateEvent = async (event: any) => {
   await requireAdmin(event)
   const body = await readBody(event)
@@ -134,17 +156,23 @@ export const adminCreateEvent = async (event: any) => {
   validateEventTimes(startsAt, closesAt)
   const id = `evt-${crypto.randomUUID().slice(0, 8)}`
   const db = getDB(event)
-  // New events start as 'open' (published on the public site) right away.
-  await db.prepare(
-    `INSERT INTO events (id, title, description, starts_at, location, capacity, closes_at, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`
-  ).bind(id, title, String(body?.description || '').trim() || null,
+  const wantDraft = body?.draft ? 1 : 0
+  const draftEnabled = await hasDraftColumn(db)
+  if (wantDraft && !draftEnabled) {
+    throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0007（加入草稿功能）' })
+  }
+  const cols = ['id', 'title', 'description', 'starts_at', 'location', 'capacity', 'closes_at', 'status']
+  const vals: any[] = [id, title, String(body?.description || '').trim() || null,
     new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
-    capacity, closesAt ? new Date(closesAt).toISOString() : null).run()
+    capacity, closesAt ? new Date(closesAt).toISOString() : null, 'open']
+  if (draftEnabled) { cols.push('draft'); vals.push(wantDraft) }
+  await db.prepare(
+    `INSERT INTO events (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+  ).bind(...vals).run()
   // A new event changes the public list, so drop the cached list —
   // otherwise GET /api/events would keep showing the old list for up to 60s.
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
-  await logAdmin(db, 'event_create', 'event', id, title)
-  return { id }
+  await logAdmin(db, 'event_create', 'event', id, wantDraft ? `${title}（草稿）` : title)
+  return { id, draft: wantDraft }
 }
