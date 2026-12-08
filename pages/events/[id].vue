@@ -2,6 +2,7 @@
 import QRCode from 'qrcode'
 import { GROUPS, UNIT_CODES, GRADES } from '../../shared/registration-options'
 import { googleCalendarUrl } from '../../shared/calendar'
+import { fmtDateTime } from '../../shared/dates'
 
 const route = useRoute()
 const { data: ev } = await useFetch<any>(`/api/events/${route.params.id}`)
@@ -50,7 +51,7 @@ async function register() {
     <section v-else class="panel wide">
       <img v-if="ev?.poster_key" :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" :alt="ev.title" class="poster-banner" />
       <h1>{{ ev?.title || '活動報名' }}</h1>
-      <p v-if="ev" class="meta">🕐 {{ ev.starts_at }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
+      <p v-if="ev" class="meta">🕐 {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
       <p class="meta">免費活動 · 填妥以下資料，報名成功會即時出簽到 QR code</p>
 
