@@ -2,29 +2,43 @@ import { getDB, getKV } from '../../utils/cloudflare'
 
 // GET /api/events — public list of open events, with seats left.
 // Cached in KV for 60s so the listing page does not hit D1 on every view.
+// Paginated: ?page=1&limit=10 (limit capped at 50). Returns
+// { events, total, page, limit, totalPages }.
 export default defineEventHandler(async (event) => {
+  const query = getQuery(event)
+  const limit = Math.min(50, Math.max(1, Number(query.limit) || 10))
+  let page = Math.max(1, Number(query.page) || 1)
+
   const kv = getKV(event)
   const cacheKey = 'cache:events:list'
+  let full: any[] | null = null
   if (kv) {
     const cached = await kv.get(cacheKey)
-    if (cached) return JSON.parse(cached)
+    if (cached) {
+      try { full = JSON.parse(cached) } catch { full = null }
+    }
+  }
+  if (!full) {
+    const db = getDB(event)
+    // Show events whose registration is still open: the effective close is
+    // closes_at when set, otherwise the event start — the same rule the
+    // register endpoint enforces, so the list and the form never disagree.
+    const { results } = await db.prepare(`
+      SELECT e.*,
+        (SELECT COUNT(*) FROM registrations r
+          WHERE r.event_id = e.id AND r.status IN ('confirmed','checked_in')) AS taken
+      FROM events e
+      WHERE e.status = 'open'
+        AND datetime(COALESCE(e.closes_at, e.starts_at)) > datetime('now')
+      ORDER BY e.starts_at ASC
+    `).all()
+    full = results.map((e: any) => ({ ...e, seatsLeft: Math.max(0, e.capacity - e.taken) }))
+    if (kv) await kv.put(cacheKey, JSON.stringify(full), { expirationTtl: 60 })
   }
 
-  const db = getDB(event)
-  // Show events whose registration is still open: the effective close is
-  // closes_at when set, otherwise the event start — the same rule the
-  // register endpoint enforces, so the list and the form never disagree.
-  const { results } = await db.prepare(`
-    SELECT e.*,
-      (SELECT COUNT(*) FROM registrations r
-        WHERE r.event_id = e.id AND r.status IN ('confirmed','checked_in')) AS taken
-    FROM events e
-    WHERE e.status = 'open'
-      AND datetime(COALESCE(e.closes_at, e.starts_at)) > datetime('now')
-    ORDER BY e.starts_at ASC
-  `).all()
-
-  const data = results.map((e: any) => ({ ...e, seatsLeft: Math.max(0, e.capacity - e.taken) }))
-  if (kv) await kv.put(cacheKey, JSON.stringify(data), { expirationTtl: 60 })
-  return data
+  const total = full.length
+  const totalPages = Math.max(1, Math.ceil(total / limit))
+  if (page > totalPages) page = totalPages
+  const start = (page - 1) * limit
+  return { events: full.slice(start, start + limit), total, page, limit, totalPages }
 })
