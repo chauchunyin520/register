@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
 
   await db.prepare(
     `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`
   ).bind(
     newId, `${src.title}（副本）`, src.description || '', src.starts_at, src.closes_at,
     src.location || '', src.capacity, posterKey
