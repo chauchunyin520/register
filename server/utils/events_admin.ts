@@ -4,6 +4,22 @@ import { logAdmin } from './audit'
 // Admin event management. The public GET /api/events only lists open events;
 // admins need every event (closed / cancelled included) with seat counts.
 
+// Registration close validation: when a close time is set, it must be
+// before the event starts. No check on past dates — an admin may
+// legitimately keep a record for an event that already happened.
+// Callers only validate when times are actually being set or changed, so
+// existing events whose close time is already past the start (e.g. copies
+// whose registration was deliberately left open) keep working untouched.
+export function validateEventTimes(startsAt: string | null | undefined, closesAt: string | null | undefined) {
+  if (!closesAt || !startsAt) return
+  const start = new Date(startsAt).getTime()
+  const close = new Date(closesAt).getTime()
+  if (isNaN(start) || isNaN(close)) return // format errors are reported elsewhere
+  if (close >= start) {
+    throw createError({ statusCode: 400, statusMessage: '報名截止時間必須早過活動開始時間' })
+  }
+}
+
 async function hasArchivedColumn(db: any) {
   const row: any = await db.prepare(
     `SELECT count(*) AS n FROM pragma_table_info('events') WHERE name = 'archived'`
@@ -112,6 +128,7 @@ export const adminCreateEvent = async (event: any) => {
   if (closesAt && isNaN(new Date(closesAt).getTime())) {
     throw createError({ statusCode: 400, statusMessage: '報名截止時間格式唔正確' })
   }
+  validateEventTimes(startsAt, closesAt)
   const id = `evt-${crypto.randomUUID().slice(0, 8)}`
   const db = getDB(event)
   // New events start as 'open' (published on the public site) right away.
