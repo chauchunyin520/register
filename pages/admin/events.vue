@@ -40,6 +40,15 @@ const busy = ref(false)
 const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
 const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
 
+// An event counts as started once its start time has passed. Cancelled,
+// archived and draft events never show it — they are not happening.
+// Events have no end time, so a started event keeps showing 已開始 even
+// after it (presumably) ended.
+function hasStarted(e: any) {
+  return e.status !== 'cancelled' && !e.archived && !e.draft
+    && !!e.starts_at && new Date(e.starts_at).getTime() <= Date.now()
+}
+
 async function load() {
   try {
     const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 } })
@@ -254,7 +263,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
-            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="hasStarted(e)" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
@@ -372,4 +381,12 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
 .badge-closed { background: var(--warn-bg); color: var(--warn); }
 .badge-cancelled { background: var(--err-bg); color: var(--err); }
 .badge-draft { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+/* Round "started" indicator: a green circular button with a pulsing ring. */
+.live-ind { display: inline-flex; align-items: center; gap: .35rem; color: var(--ok); font-weight: 700; vertical-align: middle; }
+.live-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: #22c55e; color: #fff; font-size: .7rem; line-height: 1; animation: live-pulse 1.6s infinite; }
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, .45); }
+  70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+}
 </style>
