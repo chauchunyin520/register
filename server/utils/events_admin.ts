@@ -4,8 +4,10 @@ import { logAdmin } from './audit'
 // Admin event management. The public GET /api/events only lists open events;
 // admins need every event (closed / cancelled included) with seat counts.
 
-async function listEvents(db: any) {
-  const { results } = await db.prepare(`
+async function listEvents(db: any, status?: string | null, limit?: number, offset?: number) {
+  const where = status ? 'WHERE e.status = ?' : ''
+  const args: any[] = status ? [status] : []
+  let sql = `
     SELECT e.*,
       (SELECT COUNT(*) FROM registrations r
         WHERE r.event_id = e.id AND r.status IN ('confirmed','checked_in')) AS taken,
@@ -14,15 +16,47 @@ async function listEvents(db: any) {
       (SELECT COUNT(*) FROM registrations r
         WHERE r.event_id = e.id) AS registrations
     FROM events e
+    ${where}
     ORDER BY e.starts_at DESC
-  `).all()
+  `
+  if (limit !== undefined) {
+    sql += ' LIMIT ? OFFSET ?'
+    args.push(limit, offset ?? 0)
+  }
+  const { results } = await db.prepare(sql).bind(...args).all()
   return results.map((e: any) => ({ ...e, seatsLeft: Math.max(0, e.capacity - e.taken) }))
 }
 
 // GET /api/admin/events
+// Without pagination params returns the plain array (used by admin
+// dropdowns on the stats / live / registrations / print pages). With
+// ?status=&page=&limit= returns { events, total, page, limit, totalPages, counts }.
 export const adminListEvents = async (event: any) => {
   await requireAdmin(event)
-  return listEvents(getDB(event))
+  const db = getDB(event)
+  const query = getQuery(event)
+  if (query.page === undefined && query.limit === undefined) {
+    return listEvents(db)
+  }
+  const status = ['open', 'closed', 'cancelled'].includes(String(query.status)) ? String(query.status) : null
+  const limit = Math.min(50, Math.max(1, Number(query.limit) || 10))
+  let page = Math.max(1, Number(query.page) || 1)
+  const totalRow: any = await db.prepare(
+    `SELECT COUNT(*) AS n FROM events e ${status ? 'WHERE e.status = ?' : ''}`
+  ).bind(...(status ? [status] : [])).first()
+  const total = totalRow?.n ?? 0
+  const totalPages = Math.max(1, Math.ceil(total / limit))
+  if (page > totalPages) page = totalPages
+  const events = await listEvents(db, status, limit, (page - 1) * limit)
+  const { results: countRows } = await db.prepare(
+    `SELECT status, COUNT(*) AS n FROM events GROUP BY status`
+  ).all()
+  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0 }
+  for (const r of countRows as any[]) {
+    counts[r.status] = r.n
+    counts.all += r.n
+  }
+  return { events, total, page, limit, totalPages, counts }
 }
 
 // POST /api/admin/events  body: { title, description?, startsAt, location?, capacity, closesAt? }
