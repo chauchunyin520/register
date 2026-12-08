@@ -1,5 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin', layout: 'admin' })
+import { fmtDateTimeShort } from '../../shared/dates'
 
 const { data: events } = await useFetch<any[]>('/api/admin/events')
 const selectedId = ref('')
@@ -138,8 +139,8 @@ async function changeStatus(r: any, next: string) {
                     <option v-for="st in statusOptions" :key="st" :value="st">{{ statusLabel[st] }}</option>
                   </select>
                 </td>
-                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.created_at }}</td>
-                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.checked_in_at || '—' }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.created_at) }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.checked_in_at) }}</td>
               </tr>
               <tr v-if="!pagedRows.length">
                 <td colspan="9" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">{{ search.trim() || filter !== 'all' ? '搵唔到符合嘅報名' : '暫時未有人報名' }}</td>
