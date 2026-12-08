@@ -1,5 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin', layout: 'admin' })
+import { fmtDateTime, fmtDateTimeShort } from '../../shared/dates'
 
 // Staff check-in: scan with the phone camera or paste the QR content.
 // Login session cookie authenticates the API call — no token field here.
@@ -101,7 +102,7 @@ async function checkin() {
 
       <div v-if="lastResult" style="border:1px solid var(--border);border-radius:12px;padding:1rem 1.25rem;margin-top:1rem;text-align:left">
         <h2 style="margin:.1rem 0 .6rem;font-size:1.1rem">🎪 {{ lastResult.event?.title || '活動' }}</h2>
-        <p class="meta" style="margin:.15rem 0">🕐 {{ lastResult.event?.starts_at }}<span v-if="lastResult.event?.location"> · 📍 {{ lastResult.event.location }}</span></p>
+        <p class="meta" style="margin:.15rem 0">🕐 {{ fmtDateTime(lastResult.event?.starts_at) }}<span v-if="lastResult.event?.location"> · 📍 {{ lastResult.event.location }}</span></p>
         <hr style="border:none;border-top:1px dashed var(--border);margin:.7rem 0" />
         <table style="border-collapse:collapse;font-size:.95rem">
           <tbody>
@@ -110,7 +111,7 @@ async function checkin() {
             <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">組別</td><td>{{ lastResult.group_name || '—' }}</td></tr>
             <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">單位代碼</td><td>{{ lastResult.unit_code || '—' }}</td></tr>
             <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">職系</td><td>{{ lastResult.grade || '—' }}</td></tr>
-            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">簽到時間</td><td>{{ lastResult.checked_in_at || '—' }}</td></tr>
+            <tr><td style="padding:.2rem .8rem .2rem 0;color:var(--muted)">簽到時間</td><td>{{ fmtDateTimeShort(lastResult.checked_in_at) }}</td></tr>
           </tbody>
         </table>
       </div>
