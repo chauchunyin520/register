@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   event_duplicate: '複製活動',
   event_archive: '歸檔活動',
   registration_status: '更改報名狀態',
+  registration_resend: '補發確認電郵',
   reminders_send: '寄出活動前提醒'
 }
 function fmtTime(iso: string) {
@@ -41,19 +42,21 @@ try {
         <table style="border-collapse:collapse;width:100%;font-size:.92rem">
           <thead>
             <tr>
+              <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">編號</th>
               <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">時間</th>
               <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">操作</th>
               <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">詳情</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in rows" :key="r.id">
+            <tr v-for="(r, i) in rows" :key="r.id">
+              <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ i + 1 }}</td>
               <td style="border:1px solid var(--border);padding:.45rem .6rem;white-space:nowrap">{{ fmtTime(r.created_at) }}</td>
               <td style="border:1px solid var(--border);padding:.45rem .6rem;white-space:nowrap">{{ labels[r.action] || r.action }}</td>
               <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ r.detail || '—' }}</td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="3" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">暫時未有操作記錄</td>
+              <td colspan="4" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">暫時未有操作記錄</td>
             </tr>
           </tbody>
         </table>
