@@ -23,6 +23,10 @@ export default defineEventHandler(async (event) => {
     // Show events whose registration is still open: the effective close is
     // closes_at when set, otherwise the event start — the same rule the
     // register endpoint enforces, so the list and the form never disagree.
+    // The event must also not have started yet: old events duplicated
+    // before the close-time validation can carry a closes_at after their
+    // start, and those stayed listed (and registrable) after the event
+    // had already happened.
     // Drafts are filtered out in JS (not in SQL) so this keeps working
     // before migration 0007 adds the draft column: e.draft is then
     // undefined, i.e. not a draft.
@@ -34,6 +38,7 @@ export default defineEventHandler(async (event) => {
       WHERE e.status = 'open'
         AND e.archived = 0
         AND datetime(COALESCE(e.closes_at, e.starts_at)) > datetime('now')
+        AND datetime(e.starts_at) > datetime('now')
       ORDER BY e.starts_at ASC
     `).all()
     full = results.filter((e: any) => !e.draft).map((e: any) => ({ ...e, seatsLeft: Math.max(0, e.capacity - e.taken) }))
