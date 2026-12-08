@@ -1,0 +1,63 @@
+<script setup lang="ts">
+// Public self-service cancellation, linked from the confirmation /
+// waitlist email. The QR token in the link is the owner's proof, so no
+// login is needed. Nothing is cancelled on page load: email clients that
+// prefetch links must never cancel a registration, so the cancel only
+// happens when the visitor clicks 「確定取消」.
+const route = useRoute()
+const id = computed(() => String(route.query.id || ''))
+const token = computed(() => String(route.query.token || ''))
+const eventTitle = computed(() => String(route.query.event || ''))
+const { error, flashError } = useToast()
+const confirming = ref(false)
+const busy = ref(false)
+const done = ref(false)
+
+async function doCancel() {
+  if (!id.value || !token.value) return
+  busy.value = true
+  try {
+    await $fetch(`/api/registrations/${id.value}/cancel`, {
+      method: 'POST', body: { token: token.value }
+    })
+    done.value = true
+  } catch (e: any) {
+    flashError(e?.data?.statusMessage || '取消失敗，請再試一次')
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="container">
+    <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
+    <section class="panel wide">
+      <h1>取消報名</h1>
+      <template v-if="!id || !token">
+        <p class="alert err">呢條取消連結唔正確。請用確認電郵入面嘅取消連結，或者聯絡工作人員。</p>
+        <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
+      </template>
+      <template v-else-if="done">
+        <p class="alert ok">✅ 已經取消報名。如需再參加，可以用同一個電郵重新報名。</p>
+        <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
+      </template>
+      <template v-else>
+        <p v-if="eventTitle" class="meta">活動：{{ eventTitle }}</p>
+        <p class="meta">取消之後，你嘅 QR code 會即時失效，騰出嘅名額會畀候補名單上面嘅人。如果你之後想再參加，可以用同一個電郵重新報名。</p>
+        <template v-if="!confirming">
+          <button type="button" class="btn block" style="background:var(--err);border-color:var(--err);color:#fff" @click="confirming = true">取消報名</button>
+        </template>
+        <template v-else>
+          <p class="alert warn">確定要取消嗎？</p>
+          <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+            <button type="button" class="btn block" style="flex:1;background:var(--err);border-color:var(--err);color:#fff" :disabled="busy" @click="doCancel">{{ busy ? '取消緊…' : '確定取消' }}</button>
+            <button type="button" class="btn secondary block" style="flex:1" @click="confirming = false">保留報名</button>
+          </div>
+        </template>
+        <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+        <p style="margin-top:1rem"><NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink></p>
+      </template>
+    </section>
+  </main>
+</template>
