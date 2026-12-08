@@ -9,7 +9,9 @@ import { googleCalendarUrl } from '../../../../shared/calendar'
 // Capacity is enforced inside D1 with a conditional INSERT, never by counting in KV:
 //   1) INSERT as 'confirmed' only WHERE confirmed count < capacity
 //   2) if that inserted 0 rows, INSERT as 'waitlisted'
-// Duplicate email for the same event returns the existing registration (UNIQUE constraint).
+// Duplicate email for the same event returns only the status (UNIQUE constraint).
+// It deliberately does NOT return the QR token or the stored profile: anyone
+// who knows the email could otherwise take over the registration and cancel it.
 export default defineEventHandler(async (event) => {
   const eventId = getRouterParam(event, 'id')!
   const body = await readBody(event)
@@ -40,16 +42,19 @@ export default defineEventHandler(async (event) => {
   const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
   if (ev.status !== 'open') throw createError({ statusCode: 400, statusMessage: '此活動已停止報名' })
-  if (ev.closes_at && new Date(ev.closes_at) < new Date()) {
-    throw createError({ statusCode: 400, statusMessage: '報名已截止' })
+  // Registration closes at closes_at if set, otherwise at the event start.
+  const effectiveClose = ev.closes_at || ev.starts_at
+  if (effectiveClose && new Date(effectiveClose) <= new Date()) {
+    throw createError({ statusCode: 400, statusMessage: ev.closes_at ? '報名已截止' : '活動已經開始，唔可以再報名' })
   }
 
   const existing = await db.prepare(
     'SELECT * FROM registrations WHERE event_id = ? AND email = ?'
   ).bind(eventId, email).first()
   if (existing && existing.status !== 'cancelled') {
-    const config = useRuntimeConfig(event)
-    return { ...existing, qrToken: await signToken(existing.id, config.checkinSecret), duplicate: true }
+    // Already registered: say so, but hand back nothing that could
+    // identify the owner or act as their check-in proof.
+    return { status: existing.status, duplicate: true }
   }
   // A cancelled registration still occupies the UNIQUE (event_id, email) slot,
   // so remove it first — otherwise re-registering with the same email fails.
@@ -84,8 +89,7 @@ export default defineEventHandler(async (event) => {
         'SELECT * FROM registrations WHERE event_id = ? AND email = ?'
       ).bind(eventId, email).first()
       if (raced && raced.status !== 'cancelled') {
-        const config = useRuntimeConfig(event)
-        return { ...raced, qrToken: await signToken(raced.id, config.checkinSecret), duplicate: true }
+        return { status: raced.status, duplicate: true }
       }
     }
     throw e
