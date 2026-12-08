@@ -1,5 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin', layout: false })
+import { fmtDateTime } from '../../shared/dates'
 
 const route = useRoute()
 const eventId = computed(() => String(route.query.eventId || ''))
@@ -34,7 +35,7 @@ onMounted(() => { setTimeout(() => window.print(), 600) })
 
     <h1 style="margin-bottom:.25rem">{{ ev?.title || '活動' }} — 確認名單</h1>
     <p class="meta" style="margin:.15rem 0">
-      🕐 {{ ev?.starts_at }}<span v-if="ev?.location"> · 📍 {{ ev.location }}</span>
+      🕐 {{ fmtDateTime(ev?.starts_at) }}<span v-if="ev?.location"> · 📍 {{ ev.location }}</span>
       · 共 {{ confirmed.length }} 人
     </p>
 
