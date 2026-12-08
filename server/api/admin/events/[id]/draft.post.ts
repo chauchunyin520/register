@@ -1,0 +1,31 @@
+import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
+import { logAdmin } from '../../../../utils/audit'
+
+// POST /api/admin/events/:id/draft  body: { draft: boolean }
+// Publish / unpublish an event: draft events are hidden from the public
+// list and detail page, cannot be registered for, and do not appear in the
+// admin dropdowns — but all registrations are kept, and publishing is just
+// setting draft back to 0. Needs migration 0007 (draft column).
+export default defineEventHandler(async (event) => {
+  await requireAdmin(event)
+  const id = getRouterParam(event, 'id')!
+  const body = await readBody(event)
+  const draft = body?.draft ? 1 : 0
+  const db = getDB(event)
+  const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(id).first()
+  if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+  try {
+    await db.prepare(`UPDATE events SET draft = ? WHERE id = ?`).bind(draft, id).run()
+  } catch (e: any) {
+    if (/no such column/i.test(String(e?.message || ''))) {
+      throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0007（加入草稿功能）' })
+    }
+    throw e
+  }
+  // The public list is cached in KV for 60s; clear it so a published event
+  // appears (or a drafted one disappears) immediately, not on next expiry.
+  const kv = getKV(event)
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await logAdmin(db, 'event_draft', 'event', id, `${ev.title} → ${draft ? '設為草稿' : '已發布'}`)
+  return { id, draft }
+})
