@@ -73,11 +73,10 @@ onMounted(() => {
         <section v-for="blk in [{title:'組別', data: byGroup},{title:'單位代碼', data: byUnit},{title:'職系', data: byGrade}]" :key="blk.title" class="panel" style="max-width:none;padding:1.5rem 1.75rem">
           <h2 style="margin:.1rem 0 1.1rem;font-size:1.3rem">{{ blk.title }}</h2>
           <p v-if="!blk.data.length" class="meta">暫時未有數據</p>
-          <div v-for="[label, n] in blk.data" :key="label" style="margin-bottom:1rem">
-            <div style="display:flex;justify-content:space-between;font-size:1.1rem;margin-bottom:.35rem">
-              <span>{{ label }}</span><strong>{{ n }} 人</strong>
-            </div>
-            <div class="seats"><div class="bar" style="height:14px"><i :style="{ width: Math.round(n / maxCount * 100) + '%' }" /></div></div>
+          <div v-for="[label, n] in blk.data" :key="label" style="display:flex;align-items:center;gap:.8rem;margin-bottom:.9rem">
+            <span style="min-width:110px;flex-shrink:0;font-size:1.1rem">{{ label }}</span>
+            <div class="seats" style="flex:1"><div class="bar" style="height:22px"><i :style="{ width: Math.round(n / maxCount * 100) + '%' }" /></div></div>
+            <strong style="min-width:56px;flex-shrink:0;text-align:right;font-size:1.1rem">{{ n }} 人</strong>
           </div>
         </section>
       </div>
