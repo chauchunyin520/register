@@ -7,10 +7,12 @@ const statusFilter = ref('all')
 const page = ref(1)
 const total = ref(0)
 const totalPages = ref(1)
-const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0, archived: 0 })
+const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0 })
 const archivedEnabled = ref(false)
+const draftEnabled = ref(false)
 const filterPills = computed(() => {
   const base = [{ k: 'all', label: '全部' }, { k: 'open', label: '開放報名' }, { k: 'closed', label: '已截止' }, { k: 'cancelled', label: '已取消' }]
+  if (draftEnabled.value) base.push({ k: 'draft', label: '草稿' })
   if (archivedEnabled.value) base.push({ k: 'archived', label: '已歸檔' })
   return base
 })
@@ -46,6 +48,7 @@ async function load() {
     totalPages.value = data.totalPages
     counts.value = data.counts
     archivedEnabled.value = data.archivedEnabled ?? false
+    draftEnabled.value = data.draftEnabled ?? false
     page.value = data.page
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '載入活動失敗')
@@ -70,10 +73,20 @@ async function setArchived(e: any, archived: boolean) {
     flashError(err?.data?.statusMessage || '歸檔失敗')
   } finally { busy.value = false }
 }
+async function setDraft(e: any, draft: boolean) {
+  busy.value = true
+  try {
+    await $fetch(`/api/admin/events/${e.id}/draft`, { method: 'POST', body: { draft } })
+    flashNotice(draft ? `✅ 「${e.title}」已設為草稿` : `✅ 「${e.title}」已發布，前台可以見到`)
+    await load()
+  } catch (err: any) {
+    flashError(err?.data?.statusMessage || (draft ? '設為草稿失敗' : '發布失敗'))
+  } finally { busy.value = false }
+}
 await load()
 
 // --- create form ---
-const form = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 50, closesAt: '' })
+const form = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 50, closesAt: '', draft: false })
 // Poster chosen in the create form (optional). It is uploaded right after
 // the event is created — the poster endpoint needs an event id, so the
 // upload cannot happen in the same request as the create.
@@ -97,14 +110,17 @@ async function create() {
         posterFailed = err?.data?.statusMessage || '上載失敗'
       }
     }
-    flashNotice(`✅ 已新增活動「${form.title}」${createPosterFile.value && !posterFailed ? '（海報已上載）' : ''}`)
+    flashNotice(created.draft
+      ? `✅ 已儲存草稿「${form.title}」，發布之後先會喺前台顯示`
+      : `✅ 已新增活動「${form.title}」${createPosterFile.value && !posterFailed ? '（海報已上載）' : ''}`)
     if (posterFailed) flashError(`海報上載失敗：${posterFailed}，請喺編輯設定再上載`)
     showCreate.value = false
-    form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
+    form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''; form.draft = false
     createPosterFile.value = null
     if (createPosterInput.value) createPosterInput.value.value = ''
-    // A new event is open, so switch to the open filter to show it.
-    statusFilter.value = 'open'; page.value = 1
+    // A new event is open (or a draft, if saved as one), so switch to the
+    // matching filter to show it.
+    statusFilter.value = created.draft ? 'draft' : 'open'; page.value = 1
     await load()
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '新增失敗')
@@ -163,9 +179,10 @@ async function confirmModal() {
         return
       }
       const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST', body: { title: dup.title.trim(), startsAt: toISO(dup.startsAt), closesAt: toISO(dup.closesAt) } })
-      flashNotice(`✅ 已複製活動「${copy.title}」`)
-      // A copy is open, so switch to the open filter to show it.
-      statusFilter.value = 'open'; page.value = 1
+      flashNotice(copy.draft ? `✅ 已複製活動「${copy.title}」，已儲存為草稿` : `✅ 已複製活動「${copy.title}」`)
+      // A copy is a draft (or open, before migration 0007), so switch to
+      // the matching filter to show it.
+      statusFilter.value = copy.draft ? 'draft' : 'open'; page.value = 1
     } else if (type === 'archive') {
       await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived: true } })
       flashNotice(`✅ 已歸檔「${e.title}」`)
@@ -237,12 +254,13 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
-            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
             <button class="btn secondary" @click="openDuplicate(e)">📋 複製活動</button>
             <button v-if="archivedEnabled" class="btn secondary" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
+            <button v-if="draftEnabled" class="btn secondary" @click="setDraft(e, !e.draft)">{{ e.draft ? '📣 發布' : '📝 設為草稿' }}</button>
             <button class="btn secondary" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="(e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
@@ -291,6 +309,8 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
         <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+        <label v-if="draftEnabled" class="field" style="display:flex;align-items:center;gap:.5rem"><input v-model="form.draft" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 儲存為草稿（唔即時開放報名，準備好之後撳「發布」）</label>
+        <p v-else class="meta">草稿功能需要先執行 migration 0007（檔案喺 migrations/0007_draft.sql），執行之後呢度會多個「儲存為草稿」選項。</p>
         <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB，可留空）
           <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onCreatePoster" />
         </label>
@@ -318,6 +338,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <label class="field">新活動名稱<input v-model="dup.title" type="text" required /></label>
               <label class="field">新活動開始時間<input v-model="dup.startsAt" type="datetime-local" required @change="onDupStartsChange" /></label>
               <label class="field">新活動報名截止時間<input v-model="dup.closesAt" type="datetime-local" @input="dupClosesEdited = true" /> <span style="font-weight:400;color:var(--muted)">（預設同開始時間一樣；留空 = 直到活動開始）</span></label>
+              <p v-if="draftEnabled" class="meta" style="margin:.2rem 0 0">複製出嚟嘅活動會先儲存為草稿，準備好之後撳「發布」先會喺前台顯示。</p>
             </template>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="modal = null">取消</button>
@@ -350,4 +371,5 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
 .badge-open { background: var(--ok-bg); color: var(--ok); }
 .badge-closed { background: var(--warn-bg); color: var(--warn); }
 .badge-cancelled { background: var(--err-bg); color: var(--err); }
+.badge-draft { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
 </style>
