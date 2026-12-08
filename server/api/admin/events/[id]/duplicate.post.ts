@@ -1,10 +1,13 @@
 import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
-import { validateEventTimes } from '../../../../utils/events_admin'
+import { validateEventTimes, hasDraftColumn } from '../../../../utils/events_admin'
 
 // POST /api/admin/events/:id/duplicate  (admin only)
 // One-click copy of an event: same description, location, capacity and
-// poster (copied in R2). The copy starts as 'open' with a fresh id.
+// poster (copied in R2). The copy starts as 'open' with a fresh id — and
+// as a draft (draft = 1) when the draft column exists, so it is not
+// published until the admin presses 發布; before migration 0007 the copy
+// is open, as before.
 // body may include { title, startsAt, closesAt } (ISO strings; closesAt ''
 // clears the close time) — when given, the copy uses them instead of the
 // source values; otherwise the title defaults to "原標題（副本）" and the
@@ -39,6 +42,10 @@ export default defineEventHandler(async (event) => {
     timesChanged = true
   }
   if (timesChanged) validateEventTimes(startsAt, closesAt)
+  // A copy starts as a draft (when the draft column exists): it is not
+  // published until the admin is happy with it and presses 發布. Before
+  // migration 0007 the copy is open, as before.
+  const draftEnabled = await hasDraftColumn(db)
 
   const newId = `evt-${crypto.randomUUID().slice(0, 8)}`
   let posterKey: string | null = null
@@ -59,8 +66,8 @@ export default defineEventHandler(async (event) => {
   }
 
   await db.prepare(
-    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''})
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''})`
   ).bind(
     newId, newTitle, src.description || '', startsAt, closesAt,
     src.location || '', src.capacity, posterKey
