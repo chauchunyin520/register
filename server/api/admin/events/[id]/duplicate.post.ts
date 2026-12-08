@@ -1,16 +1,41 @@
 import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
+import { validateEventTimes } from '../../../../utils/events_admin'
 
 // POST /api/admin/events/:id/duplicate  (admin only)
-// One-click copy of an event: same description, location, capacity, times
-// and poster (copied in R2). The copy starts as 'open' with a fresh id and
-// "（副本）" in the title — the admin can edit the times afterwards.
+// One-click copy of an event: same description, location, capacity and
+// poster (copied in R2). The copy starts as 'open' with a fresh id and
+// "（副本）" in the title. body may include new times { startsAt, closesAt }
+// (ISO strings; closesAt '' clears the close time) — when given, the copy
+// uses them instead of the source times; otherwise the source times are
+// copied as before. New times are validated (close must be before start);
+// copied times are not re-validated, so old copies keep working.
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const id = getRouterParam(event, 'id')
   const db = getDB(event)
   const src = await db.prepare('SELECT * FROM events WHERE id = ?').bind(id).first()
   if (!src) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+
+  const body = await readBody(event).catch(() => ({}))
+  let startsAt = src.starts_at as string
+  let closesAt = src.closes_at as string | null
+  let timesChanged = false
+  if (body?.startsAt !== undefined && body.startsAt !== '') {
+    if (isNaN(new Date(body.startsAt).getTime())) {
+      throw createError({ statusCode: 400, statusMessage: '活動開始時間格式唔正確' })
+    }
+    startsAt = new Date(body.startsAt).toISOString()
+    timesChanged = true
+  }
+  if (body?.closesAt !== undefined) {
+    if (body.closesAt === '' || body.closesAt === null) closesAt = null
+    else if (isNaN(new Date(body.closesAt).getTime())) {
+      throw createError({ statusCode: 400, statusMessage: '報名截止時間格式唔正確' })
+    } else closesAt = new Date(body.closesAt).toISOString()
+    timesChanged = true
+  }
+  if (timesChanged) validateEventTimes(startsAt, closesAt)
 
   const newId = `evt-${crypto.randomUUID().slice(0, 8)}`
   let posterKey: string | null = null
@@ -34,7 +59,7 @@ export default defineEventHandler(async (event) => {
     `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`
   ).bind(
-    newId, `${src.title}（副本）`, src.description || '', src.starts_at, src.closes_at,
+    newId, `${src.title}（副本）`, src.description || '', startsAt, closesAt,
     src.location || '', src.capacity, posterKey
   ).run()
 
