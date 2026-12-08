@@ -4,12 +4,13 @@ import { validateEventTimes } from '../../../../utils/events_admin'
 
 // POST /api/admin/events/:id/duplicate  (admin only)
 // One-click copy of an event: same description, location, capacity and
-// poster (copied in R2). The copy starts as 'open' with a fresh id and
-// "（副本）" in the title. body may include new times { startsAt, closesAt }
-// (ISO strings; closesAt '' clears the close time) — when given, the copy
-// uses them instead of the source times; otherwise the source times are
-// copied as before. New times are validated (close must be before start);
-// copied times are not re-validated, so old copies keep working.
+// poster (copied in R2). The copy starts as 'open' with a fresh id.
+// body may include { title, startsAt, closesAt } (ISO strings; closesAt ''
+// clears the close time) — when given, the copy uses them instead of the
+// source values; otherwise the title defaults to "原標題（副本）" and the
+// source times are copied as before. New times are validated (close must
+// not be after start); copied times are not re-validated, so old copies
+// keep working.
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const id = getRouterParam(event, 'id')
@@ -18,6 +19,8 @@ export default defineEventHandler(async (event) => {
   if (!src) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
 
   const body = await readBody(event).catch(() => ({}))
+  // Custom title from the duplicate modal; defaults to "原標題（副本）".
+  const newTitle = String(body?.title || '').trim() || `${src.title}（副本）`
   let startsAt = src.starts_at as string
   let closesAt = src.closes_at as string | null
   let timesChanged = false
@@ -59,13 +62,13 @@ export default defineEventHandler(async (event) => {
     `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`
   ).bind(
-    newId, `${src.title}（副本）`, src.description || '', startsAt, closesAt,
+    newId, newTitle, src.description || '', startsAt, closesAt,
     src.location || '', src.capacity, posterKey
   ).run()
 
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
 
-  await logAdmin(db, 'event_duplicate', 'event', newId, `「${src.title}」→「${src.title}（副本）」`)
+  await logAdmin(db, 'event_duplicate', 'event', newId, `「${src.title}」→「${newTitle}」`)
   return await db.prepare('SELECT * FROM events WHERE id = ?').bind(newId).first()
 })
