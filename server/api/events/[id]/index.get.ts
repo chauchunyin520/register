@@ -14,6 +14,7 @@ export default defineEventHandler(async (event) => {
         WHERE r.event_id = e.id AND r.status IN ('confirmed','checked_in')) AS taken
     FROM events e
     WHERE e.id = ? AND e.status = 'open'
+      AND e.archived = 0
       AND datetime(COALESCE(e.closes_at, e.starts_at)) > datetime('now')
   `).bind(id).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
