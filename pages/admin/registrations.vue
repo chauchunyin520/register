@@ -5,8 +5,9 @@ import { fmtDateTimeShort } from '../../shared/dates'
 const { data: events } = await useFetch<any[]>('/api/admin/events')
 const selectedId = ref('')
 const rows = ref<any[]>([])
-const { error, flashError } = useToast()
+const { notice, error, flashNotice, flashError } = useToast()
 const loading = ref(false)
+const resendingId = ref('')
 
 const statusLabel: Record<string, string> = {
   confirmed: '已確認', waitlisted: '候補', cancelled: '已取消', checked_in: '已簽到'
@@ -81,6 +82,22 @@ async function changeStatus(r: any, next: string) {
     await load()
   }
 }
+
+// Re-send the registration email (confirmation with QR, or the waitlist
+// email for waitlisted rows). Cancelled rows have no valid QR, so the
+// button is hidden for them — they should re-register instead.
+async function resendEmail(r: any) {
+  if (resendingId.value) return
+  resendingId.value = r.id
+  try {
+    await $fetch(`/api/admin/registrations/${r.id}/resend`, { method: 'POST' })
+    flashNotice(`✅ 已補發確認電郵俾 ${r.staff_name || r.email}`)
+  } catch (e: any) {
+    flashError(e?.data?.statusMessage || '補發失敗')
+  } finally {
+    resendingId.value = ''
+  }
+}
 </script>
 
 <template>
@@ -97,6 +114,7 @@ async function changeStatus(r: any, next: string) {
       </label>
 
       <p v-if="loading" class="meta">載入緊…</p>
+      <Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition>
       <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
 
       <template v-if="selectedId && !loading && !error">
@@ -125,6 +143,7 @@ async function changeStatus(r: any, next: string) {
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">狀態</th>
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">報名時間</th>
                 <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">簽到時間</th>
+                <th style="border:1px solid var(--border);padding:.45rem .6rem;text-align:left;background:var(--bg)">電郵</th>
               </tr>
             </thead>
             <tbody>
@@ -141,6 +160,10 @@ async function changeStatus(r: any, next: string) {
                 </td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.created_at) }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.checked_in_at) }}</td>
+                <td style="border:1px solid var(--border);padding:.45rem .6rem">
+                  <button v-if="r.status !== 'cancelled'" type="button" class="btn secondary" style="padding:.3rem .7rem" :disabled="resendingId === r.id" @click="resendEmail(r)" title="重寄確認電郵（連 QR code）俾呢位參加者">{{ resendingId === r.id ? '寄緊…' : '✉️ 補發' }}</button>
+                  <span v-else style="color:var(--muted)">—</span>
+                </td>
               </tr>
               <tr v-if="!pagedRows.length">
                 <td colspan="9" style="border:1px solid var(--border);padding:.45rem .6rem;color:var(--muted)">{{ search.trim() || filter !== 'all' ? '搵唔到符合嘅報名' : '暫時未有人報名' }}</td>
