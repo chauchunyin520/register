@@ -1,8 +1,12 @@
 import { getDB, getKV, signToken } from '../../../utils/cloudflare'
 import { sendMail, fmtHKT } from '../../../utils/mail'
-import QRCode from 'qrcode'
 import { GROUPS, UNIT_CODES, GRADES } from '../../../../shared/registration-options'
 import { googleCalendarUrl } from '../../../../shared/calendar'
+// NOTE: no top-level `import QRCode from 'qrcode'` here. That package pulls
+// in pngjs, whose Node stream base class does not resolve in the Workers
+// bundle — module evaluation crashes (util.inherits: superCtor.prototype
+// undefined) and EVERY registration 500s, even before validation. The QR
+// PNG is generated lazily inside the email block below instead.
 
 // POST /api/events/:id/register  body: { email }
 // Free event, email is the only required field.
@@ -107,8 +111,15 @@ export default defineEventHandler(async (event) => {
   // the QR code is attached as a PNG so the participant does not have to
   // screenshot the success page. Skipped silently when Resend is not set up.
   try {
-    const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
-    const base64 = qrPng.split(',')[1] || ''
+    // QR PNG is generated lazily (see the note at the top of this file):
+    // if it fails, the email still sends without the attachment — the
+    // success page shows the QR anyway.
+    let base64 = ''
+    try {
+      const { default: QRCode } = await import('qrcode')
+      const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
+      base64 = qrPng.split(',')[1] || ''
+    } catch { /* attachment unavailable */ }
     const calUrl = googleCalendarUrl({ title: ev.title, startsAt: ev.starts_at, location: ev.location, description: ev.description || '' })
     const subject = status === 'confirmed'
       ? `【報名成功】${ev.title} — 請保存 QR code 簽到`
