@@ -27,7 +27,8 @@ async function register() {
       method: 'POST', body: { email: email.value, staffName: staffName.value, groupName: groupName.value, unitCode: unitCode.value, grade: grade.value }
     })
     // QR code is generated in the browser from the signed token only — no email inside.
-    if (result.value.status === 'confirmed') {
+    // A duplicate registration returns no token, so there is nothing to render.
+    if (result.value.status === 'confirmed' && result.value.qrToken) {
       qrDataUrl.value = await QRCode.toDataURL(result.value.qrToken, { width: 260 })
     }
   } catch (e: any) {
@@ -97,16 +98,19 @@ async function register() {
       </form>
 
       <template v-if="result">
-        <p v-if="result.status === 'confirmed'" class="alert ok">
+        <p v-if="result.status === 'confirmed' && !result.duplicate" class="alert ok">
           ✅ 報名成功！請截圖保存以下 QR code，活動當日出示簽到。
+        </p>
+        <p v-if="result.status === 'confirmed' && result.duplicate" class="alert warn">
+          你之前已用此電郵報名。請用第一次報名嗰陣收到嘅 QR code 簽到；搵唔到就聯絡工作人員。
         </p>
         <p v-if="result.status === 'confirmed' && calendarUrl">
           📅 <a :href="calendarUrl" target="_blank" rel="noopener">加入 Google 行事曆</a>
         </p>
-        <p v-else-if="result.status === 'waitlisted'" class="alert warn">
+        <p v-else-if="result.status === 'waitlisted' && !result.duplicate" class="alert warn">
           ⏳ 名額已滿，你已加入候補名單，有空位會按次序自動補上。
         </p>
-        <p v-if="result.duplicate" class="alert warn">你之前已用此電郵報名，以下係你原本的 QR code。</p>
+        <p v-if="result.duplicate && result.status === 'waitlisted'" class="alert warn">你之前已用此電郵報名，已經喺候補名單。</p>
 
         <div v-if="qrDataUrl" class="qr-box">
           <img :src="qrDataUrl" alt="簽到 QR code" />
