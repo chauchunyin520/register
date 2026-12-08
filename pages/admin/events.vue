@@ -74,13 +74,35 @@ await load()
 
 // --- create form ---
 const form = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 50, closesAt: '' })
+// Poster chosen in the create form (optional). It is uploaded right after
+// the event is created — the poster endpoint needs an event id, so the
+// upload cannot happen in the same request as the create.
+const createPosterFile = ref<File | null>(null)
+const createPosterInput = ref<HTMLInputElement | null>(null)
+function onCreatePoster(e: Event) {
+  const input = e.target as HTMLInputElement
+  createPosterFile.value = input.files?.[0] || null
+}
 async function create() {
   busy.value = true
   try {
-    await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
-    flashNotice(`✅ 已新增活動「${form.title}」`)
+    const created: any = await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
+    let posterFailed = ''
+    if (createPosterFile.value) {
+      try {
+        const fd = new FormData()
+        fd.append('file', createPosterFile.value)
+        await $fetch(`/api/admin/events/${created.id}/poster`, { method: 'POST', body: fd })
+      } catch (err: any) {
+        posterFailed = err?.data?.statusMessage || '上載失敗'
+      }
+    }
+    flashNotice(`✅ 已新增活動「${form.title}」${createPosterFile.value && !posterFailed ? '（海報已上載）' : ''}`)
+    if (posterFailed) flashError(`海報上載失敗：${posterFailed}，請喺編輯設定再上載`)
     showCreate.value = false
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
+    createPosterFile.value = null
+    if (createPosterInput.value) createPosterInput.value.value = ''
     // A new event is open, so switch to the open filter to show it.
     statusFilter.value = 'open'; page.value = 1
     await load()
@@ -266,6 +288,9 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
         <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+        <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB，可留空）
+          <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onCreatePoster" />
+        </label>
         <p class="meta">新增嘅活動會即時喺前台開放報名。</p>
         <button type="submit" class="btn block" :disabled="busy">{{ busy ? '處理緊…' : '新增活動' }}</button>
       </form>
