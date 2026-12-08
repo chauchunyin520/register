@@ -2,6 +2,11 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const events = ref<any[]>([])
+const statusFilter = ref('all')
+const page = ref(1)
+const total = ref(0)
+const totalPages = ref(1)
+const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0 })
 const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
 const showCreate = ref(false)
 const { notice, error, flashNotice, flashError } = useToast()
@@ -12,10 +17,24 @@ const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge
 
 async function load() {
   try {
-    events.value = await $fetch<any[]>('/api/admin/events')
+    const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 } })
+    events.value = data.events
+    total.value = data.total
+    totalPages.value = data.totalPages
+    counts.value = data.counts
+    page.value = data.page
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '載入活動失敗')
   }
+}
+function setFilter(s: string) {
+  statusFilter.value = s
+  page.value = 1
+  load()
+}
+function goPage(p: number) {
+  page.value = p
+  load()
 }
 await load()
 
@@ -28,6 +47,8 @@ async function create() {
     flashNotice(`✅ 已新增活動「${form.title}」`)
     showCreate.value = false
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
+    // A new event is open, so switch to the open filter to show it.
+    statusFilter.value = 'open'; page.value = 1
     await load()
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '新增失敗')
@@ -77,6 +98,8 @@ async function confirmModal() {
     if (type === 'duplicate') {
       const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST' })
       flashNotice(`✅ 已複製活動「${copy.title}」，記得改返時間`)
+      // A copy is open, so switch to the open filter to show it.
+      statusFilter.value = 'open'; page.value = 1
     } else {
       await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
       flashNotice(`✅ 已刪除活動「${e.title}」`)
@@ -131,7 +154,14 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
 
     <section class="panel" style="max-width:760px;margin-bottom:1.5rem">
-      <h1 style="font-size:1.2rem">📋 現有活動（{{ events.length }}）</h1>
+      <h1 style="font-size:1.2rem">📋 現有活動（{{ total }}）</h1>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
+        <button v-for="f in [{k:'all',label:'全部'},{k:'open',label:'開放報名'},{k:'closed',label:'已截止'},{k:'cancelled',label:'已取消'}]" :key="f.k" type="button"
+          @click="setFilter(f.k)"
+          :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
+          {{ f.label }}（{{ counts[f.k] || 0 }}）
+        </button>
+      </div>
       <div v-for="e in events" :key="e.id" style="border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1rem">
         <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap">
           <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
@@ -172,7 +202,12 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
         </form>
       </div>
-      <p v-if="!events.length" class="meta">暫時未有任何活動，㩒下面「展開」新增第一個啦。</p>
+      <p v-if="!events.length" class="meta">{{ statusFilter === 'all' ? '暫時未有任何活動，㩒下面「展開」新增第一個啦。' : '呢個狀態暫時未有活動。' }}</p>
+      <nav v-if="totalPages > 1" style="display:flex;align-items:center;justify-content:center;gap:1rem;margin-top:1rem">
+        <button type="button" class="btn secondary" :disabled="page <= 1" @click="goPage(page - 1)">← 上一頁</button>
+        <span class="meta">第 {{ page }} 頁，共 {{ totalPages }} 頁（共 {{ total }} 個活動）</span>
+        <button type="button" class="btn secondary" :disabled="page >= totalPages" @click="goPage(page + 1)">下一頁 →</button>
+      </nav>
     </section>
     <section class="panel" style="max-width:760px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
