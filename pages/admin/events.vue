@@ -14,7 +14,7 @@ const filterPills = computed(() => {
   if (archivedEnabled.value) base.push({ k: 'archived', label: '已歸檔' })
   return base
 })
-const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
+const modal = ref<{ type: 'delete' | 'duplicate' | 'archive', event: any } | null>(null)
 // New values for the duplicate modal, pre-filled from the source event so
 // the admin can keep them or set new ones. The close time defaults to the
 // same as the start time, and follows the start time until the admin edits
@@ -166,6 +166,9 @@ async function confirmModal() {
       flashNotice(`✅ 已複製活動「${copy.title}」`)
       // A copy is open, so switch to the open filter to show it.
       statusFilter.value = 'open'; page.value = 1
+    } else if (type === 'archive') {
+      await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived: true } })
+      flashNotice(`✅ 已歸檔「${e.title}」`)
     } else {
       await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
       flashNotice(`✅ 已刪除活動「${e.title}」`)
@@ -175,7 +178,7 @@ async function confirmModal() {
     modal.value = null
   } catch (err: any) {
     modal.value = null
-    flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : '刪除失敗'))
+    flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : type === 'archive' ? '歸檔失敗' : '刪除失敗'))
   } finally { busy.value = false }
 }
 
@@ -239,7 +242,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
             <button class="btn secondary" @click="openDuplicate(e)">📋 複製活動</button>
-            <button v-if="archivedEnabled" class="btn secondary" @click="setArchived(e, !e.archived)">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
+            <button v-if="archivedEnabled" class="btn secondary" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
             <button class="btn secondary" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="(e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
@@ -299,10 +302,13 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <div v-if="modal" class="modal-overlay" @click.self="!busy && (modal = null)">
         <div class="modal-card" role="alertdialog" aria-modal="true">
           <template v-if="!busy">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : '複製活動？' }}</h2>
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : '複製活動？' }}</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">
               <template v-if="modal.type === 'delete'">
                 確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
+              </template>
+              <template v-else-if="modal.type === 'archive'">
+                將「{{ modal.event.title }}」歸檔？歸檔之後，呢個活動唔會再喺前台同管理員下拉選單出現，但所有報名紀錄會保留，隨時可以取消歸檔。
               </template>
               <template v-else>
                 將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額同海報都會一齊複製，名稱同時間可以喺下面改。
@@ -316,11 +322,12 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="modal = null">取消</button>
               <button v-if="modal.type === 'delete'" class="btn danger" @click="confirmModal">刪除</button>
+              <button v-else-if="modal.type === 'archive'" class="btn" @click="confirmModal">歸檔</button>
               <button v-else class="btn" @click="confirmModal">複製</button>
             </div>
           </template>
           <template v-else>
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : '正在複製活動…' }}</h2>
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : modal.type === 'archive' ? '正在歸檔活動…' : '正在複製活動…' }}</h2>
             <p class="meta" style="margin:.2rem 0 1rem">「{{ modal.event.title }}」，請稍候，唔好關閉視窗。</p>
             <div class="progress-track" role="progressbar" aria-label="處理中"><div class="progress-bar" /></div>
           </template>
