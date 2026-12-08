@@ -49,22 +49,15 @@ export default defineEventHandler(async (event) => {
     next.capacity = cap
   }
   if (body?.status !== undefined) {
-    if (!['open', 'closed', 'cancelled', 'draft'].includes(body.status)) {
-      throw createError({ statusCode: 400, statusMessage: '狀態只可以係 open / closed / cancelled / draft' })
+    if (!['open', 'closed', 'cancelled'].includes(body.status)) {
+      throw createError({ statusCode: 400, statusMessage: '狀態只可以係 open / closed / cancelled' })
     }
     next.status = body.status
   }
 
-  try {
-    await db.prepare(
-      `UPDATE events SET title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ? WHERE id = ?`
-    ).bind(next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status, id).run()
-  } catch (e: any) {
-    if (/CHECK constraint/i.test(String(e?.message || ''))) {
-      throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0006（加入「編輯中」狀態）' })
-    }
-    throw e
-  }
+  await db.prepare(
+    `UPDATE events SET title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ? WHERE id = ?`
+  ).bind(next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status, id).run()
   await logAdmin(db, 'event_update', 'event', id, next.title)
 
   const kv = getKV(event)
