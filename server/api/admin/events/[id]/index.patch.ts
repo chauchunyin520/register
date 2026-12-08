@@ -1,5 +1,6 @@
 import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
+import { validateEventTimes } from '../../../../utils/events_admin'
 
 // PATCH /api/admin/events/:id — update event settings.
 // body may include: title, description, startsAt, location, capacity, closesAt, status
@@ -33,6 +34,11 @@ export default defineEventHandler(async (event) => {
     else if (isNaN(new Date(body.closesAt).getTime())) {
       throw createError({ statusCode: 400, statusMessage: '報名截止時間格式唔正確' })
     } else next.closes_at = new Date(body.closesAt).toISOString()
+  }
+  // Only validate when a time is actually being changed: existing events
+  // whose close time is already past the start keep working untouched.
+  if (body?.startsAt !== undefined || body?.closesAt !== undefined) {
+    validateEventTimes(next.starts_at, next.closes_at)
   }
   if (body?.capacity !== undefined) {
     const cap = Number(body.capacity)
