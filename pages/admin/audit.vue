@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   event_delete: '刪除活動',
   event_duplicate: '複製活動',
   event_archive: '歸檔活動',
+  event_draft: '草稿／發布',
   registration_status: '更改報名狀態',
   registration_resend: '補發確認電郵',
   reminders_send: '寄出活動前提醒'
