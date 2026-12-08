@@ -44,7 +44,7 @@ async function register() {
 
     <section v-if="!ev" class="panel wide">
       <h1>活動未開放報名</h1>
-      <p class="meta">呢個活動暫時未開放報名（可能仲係編輯中），請稍後再嚟。</p>
+      <p class="meta">呢個活動暫時未開放報名，請稍後再嚟。</p>
       <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
     </section>
     <section v-else class="panel wide">
