@@ -29,6 +29,7 @@ export default defineEventHandler(async (event) => {
           WHERE r.event_id = e.id AND r.status IN ('confirmed','checked_in')) AS taken
       FROM events e
       WHERE e.status = 'open'
+        AND e.archived = 0
         AND datetime(COALESCE(e.closes_at, e.starts_at)) > datetime('now')
       ORDER BY e.starts_at ASC
     `).all()
