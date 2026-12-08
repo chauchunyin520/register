@@ -1,7 +1,10 @@
 import { getDB, getKV, requireAdmin, signToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
-import QRCode from 'qrcode'
+// NOTE: no top-level `import QRCode from 'qrcode'` — that package pulls in
+// pngjs, whose Node stream base class does not resolve in the Workers
+// bundle, crashing module evaluation and 500ing every request to this
+// route. The QR PNG is generated lazily inside the try block below.
 
 // PATCH /api/admin/registrations/:id  body: { status }
 // Admin status management with the same seat rules as the public flows:
@@ -61,8 +64,12 @@ export default defineEventHandler(async (event) => {
         if (promotedRow && ev) {
           const config = useRuntimeConfig(event)
           const qrToken = await signToken(String(promotedRow.id), config.checkinSecret)
-          const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
-          const base64 = qrPng.split(',')[1] || ''
+          let base64 = ''
+          try {
+            const { default: QRCode } = await import('qrcode')
+            const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
+            base64 = qrPng.split(',')[1] || ''
+          } catch { /* attachment unavailable; email still sends */ }
           await sendMail({
             to: String(promotedRow.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
