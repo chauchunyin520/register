@@ -1,5 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin', layout: 'admin' })
+import { fmtDateTime, fmtDateTimeShort } from '../../shared/dates'
 
 // Live check-in board: polls the registrations API every 10 seconds.
 const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
@@ -22,7 +23,7 @@ async function loadLive() {
   if (!liveEventId.value) return
   try {
     liveRows.value = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: liveEventId.value } })
-    liveUpdated.value = new Date().toLocaleTimeString('zh-HK', { hour12: false })
+    liveUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
   } catch { /* keep last data on a failed poll */ }
 }
 
@@ -51,7 +52,7 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
         </select>
       </label>
       <template v-if="liveEventId">
-        <p v-if="liveEvent" class="meta">🕐 {{ liveEvent.starts_at }}<span v-if="liveEvent.location"> · 📍 {{ liveEvent.location }}</span></p>
+        <p v-if="liveEvent" class="meta">🕐 {{ fmtDateTime(liveEvent.starts_at) }}<span v-if="liveEvent.location"> · 📍 {{ liveEvent.location }}</span></p>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.1rem;margin:.5rem 0">
           <span>✅ 已簽到 <strong>{{ checkedIn.length }}</strong></span>
           <span>🕐 未到 <strong>{{ pending.length }}</strong></span>
@@ -67,7 +68,7 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
             <ul style="list-style:none;margin:0;padding:0">
               <li v-for="r in recent" :key="r.id" style="padding:.35rem 0;border-bottom:1px dashed var(--border)">
                 <strong>{{ r.staff_name || r.email }}</strong>
-                <span class="meta"> · {{ r.group_name || '' }} {{ r.unit_code || '' }} · {{ r.checked_in_at }}</span>
+                <span class="meta"> · {{ r.group_name || '' }} {{ r.unit_code || '' }} · {{ fmtDateTimeShort(r.checked_in_at) }}</span>
               </li>
             </ul>
           </div>
