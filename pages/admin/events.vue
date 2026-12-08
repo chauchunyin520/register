@@ -8,6 +8,7 @@ const { notice, error, flashNotice, flashError } = useToast()
 const busy = ref(false)
 
 const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
+const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
 
 async function load() {
   try {
@@ -137,7 +138,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0">🕐 {{ e.starts_at }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
-            <p class="meta" style="margin:.2rem 0">狀態：{{ statusLabel[e.status] || e.status }} · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
@@ -218,3 +219,18 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     </Teleport>
   </main>
 </template>
+
+<style scoped>
+.status-badge {
+  display: inline-block;
+  padding: .1rem .6rem;
+  border-radius: 999px;
+  font-size: .85rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+.badge-open { background: var(--ok-bg); color: var(--ok); }
+.badge-closed { background: var(--warn-bg); color: var(--warn); }
+.badge-cancelled { background: var(--err-bg); color: var(--err); }
+</style>
