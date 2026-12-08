@@ -40,13 +40,21 @@ const busy = ref(false)
 const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
 const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
 
-// An event counts as started once its start time has passed. Cancelled,
-// archived and draft events never show it — they are not happening.
-// Events have no end time, so a started event keeps showing 已開始 even
-// after it (presumably) ended.
-function hasStarted(e: any) {
-  return e.status !== 'cancelled' && !e.archived && !e.draft
-    && !!e.starts_at && new Date(e.starts_at).getTime() <= Date.now()
+// Calendar date (yyyy-MM-dd) of a datetime in Hong Kong time.
+function hkDate(d: string | number | Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d))
+}
+
+// Day status of an event, by its start day in HKT: on the event day it
+// shows 已開始; on later days it shows 已結束. Cancelled, archived and
+// draft events never show either — they are not happening.
+function dayStatus(e: any): 'started' | 'ended' | null {
+  if (e.status === 'cancelled' || e.archived || e.draft || !e.starts_at) return null
+  const startDay = hkDate(e.starts_at)
+  const today = hkDate(Date.now())
+  if (startDay === today) return 'started'
+  if (startDay < today) return 'ended'
+  return null
 }
 
 async function load() {
@@ -263,7 +271,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
-            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="hasStarted(e)" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
@@ -381,6 +389,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
 .badge-closed { background: var(--warn-bg); color: var(--warn); }
 .badge-cancelled { background: var(--err-bg); color: var(--err); }
 .badge-draft { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.badge-ended { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
 /* Round "started" indicator: a green circular button with a pulsing ring. */
 .live-ind { display: inline-flex; align-items: center; gap: .35rem; color: var(--ok); font-weight: 700; vertical-align: middle; }
 .live-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: #22c55e; color: #fff; font-size: .7rem; line-height: 1; animation: live-pulse 1.6s infinite; }
