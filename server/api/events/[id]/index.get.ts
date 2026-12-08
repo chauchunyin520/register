@@ -18,5 +18,8 @@ export default defineEventHandler(async (event) => {
       AND datetime(COALESCE(e.closes_at, e.starts_at)) > datetime('now')
   `).bind(id).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+  // Drafts are 404 too (checked in JS so this keeps working before
+  // migration 0007 adds the draft column).
+  if ((ev as any).draft) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
   return { ...ev, seatsLeft: Math.max(0, (ev as any).capacity - (ev as any).taken) }
 })
