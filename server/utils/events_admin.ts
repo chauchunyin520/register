@@ -43,7 +43,11 @@ export const adminListEvents = async (event: any) => {
   const db = getDB(event)
   const query = getQuery(event)
   if (query.page === undefined && query.limit === undefined) {
-    return listEvents(db)
+    // Plain array for the admin dropdowns (stats / live / registrations /
+    // print). Archived events are hidden there too; unarchive an event
+    // first to see it in a dropdown again.
+    const archivedEnabled = await hasArchivedColumn(db)
+    return archivedEnabled ? listEvents(db, 'WHERE e.archived = 0') : listEvents(db)
   }
   const archivedEnabled = await hasArchivedColumn(db)
   const filter = String(query.status || 'all')
