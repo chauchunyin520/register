@@ -37,6 +37,30 @@ async function register() {
     sending.value = false
   }
 }
+
+// Self-service cancellation: the QR token is the owner's proof, so no
+// login is needed. Cancelling a confirmed seat frees it for the waitlist;
+// cancelling a waitlisted entry just removes it from the queue.
+const cancelling = ref(false)
+const cancelBusy = ref(false)
+const cancelled = ref(false)
+async function cancelRegistration() {
+  if (!result.value?.id || !result.value?.qrToken) return
+  cancelBusy.value = true
+  try {
+    await $fetch(`/api/registrations/${result.value.id}/cancel`, {
+      method: 'POST', body: { token: result.value.qrToken }
+    })
+    result.value.status = 'cancelled'
+    cancelled.value = true
+    cancelling.value = false
+    qrDataUrl.value = ''
+  } catch (e: any) {
+    flashError(e?.data?.statusMessage || '取消失敗，請再試一次')
+  } finally {
+    cancelBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -116,6 +140,19 @@ async function register() {
           <img :src="qrDataUrl" alt="簽到 QR code" />
           <p class="token-text">{{ result.qrToken }}</p>
         </div>
+        <div v-if="result && !result.duplicate && result.qrToken && !cancelled" style="margin-top:1rem">
+          <template v-if="!cancelling">
+            <button type="button" class="btn secondary block" @click="cancelling = true">{{ result.status === 'waitlisted' ? '退出候補名單' : '取消報名' }}</button>
+          </template>
+          <template v-else>
+            <p class="alert warn">{{ result.status === 'waitlisted' ? '確定要退出候補名單嗎？' : '確定要取消報名嗎？取消之後 QR code 會失效，騰出嘅名額會畀候補嘅人。' }}</p>
+            <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+              <button type="button" class="btn block" style="flex:1;background:var(--err);border-color:var(--err);color:#fff" :disabled="cancelBusy" @click="cancelRegistration">{{ cancelBusy ? '取消緊…' : '確定取消' }}</button>
+              <button type="button" class="btn secondary block" style="flex:1" @click="cancelling = false">保留報名</button>
+            </div>
+          </template>
+        </div>
+        <p v-if="cancelled" class="alert ok">✅ 已經取消報名。如需再參加，可以用同一個電郵重新報名。</p>
         <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
       </template>
     </section>
