@@ -4,7 +4,8 @@ import QRCode from 'qrcode'
 
 // POST /api/registrations/:id/cancel  body: { token }
 // The QR token doubles as the owner's proof, so no login is needed to cancel.
-// If a confirmed seat is freed, the earliest waitlisted registration is promoted.
+// If a confirmed or checked-in seat is freed, the earliest waitlisted
+// registration is promoted (both statuses occupy a seat).
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
   const body = await readBody(event)
@@ -27,7 +28,7 @@ export default defineEventHandler(async (event) => {
   if (kv) await kv.delete('cache:events:list')
 
   let promoted = null
-  if (reg.status === 'confirmed') {
+  if (reg.status === 'confirmed' || reg.status === 'checked_in') {
     const next = await db.prepare(
       `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
     ).bind(reg.event_id).first()
