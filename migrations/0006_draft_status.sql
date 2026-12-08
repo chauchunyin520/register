@@ -1,5 +1,5 @@
 -- Migration 0006 v2 — allow 'draft' (編輯中) as an event status.
--- REPLACES migrations/0006_draft_status.sql — do NOT run that file on D1.
+-- (This v2 content now lives in migrations/0006_draft_status.sql itself.)
 --
 -- Why a v2: the v1 script relies on PRAGMA foreign_keys=OFF to let
 -- DROP TABLE events succeed while registrations.event_id references
