@@ -15,13 +15,21 @@ const filterPills = computed(() => {
   return base
 })
 const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
-// New dates for the duplicate modal, pre-filled with the source event's
-// times so the admin can keep them or set new ones.
-const dup = reactive({ startsAt: '', closesAt: '' })
+// New values for the duplicate modal, pre-filled from the source event so
+// the admin can keep them or set new ones. The close time defaults to the
+// same as the start time, and follows the start time until the admin edits
+// the close time by hand.
+const dup = reactive({ title: '', startsAt: '', closesAt: '' })
+const dupClosesEdited = ref(false)
 function openDuplicate(e: any) {
+  dup.title = `${e.title}（副本）`
   dup.startsAt = toLocalInput(e.starts_at)
-  dup.closesAt = toLocalInput(e.closes_at)
+  dup.closesAt = toLocalInput(e.starts_at)
+  dupClosesEdited.value = false
   modal.value = { type: 'duplicate', event: e }
+}
+function onDupStartsChange() {
+  if (!dupClosesEdited.value) dup.closesAt = dup.startsAt
 }
 const showCreate = ref(false)
 const { notice, error, flashNotice, flashError } = useToast()
@@ -122,12 +130,17 @@ async function confirmModal() {
   busy.value = true
   try {
     if (type === 'duplicate') {
+      if (!dup.title.trim()) {
+        busy.value = false
+        flashError('請填新活動嘅名稱')
+        return
+      }
       if (!dup.startsAt) {
         busy.value = false
         flashError('請填新活動嘅開始時間')
         return
       }
-      const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST', body: { startsAt: toISO(dup.startsAt), closesAt: toISO(dup.closesAt) } })
+      const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST', body: { title: dup.title.trim(), startsAt: toISO(dup.startsAt), closesAt: toISO(dup.closesAt) } })
       flashNotice(`✅ 已複製活動「${copy.title}」`)
       // A copy is open, so switch to the open filter to show it.
       statusFilter.value = 'open'; page.value = 1
@@ -267,12 +280,13 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
                 確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
               </template>
               <template v-else>
-                將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額同海報都會一齊複製，新活動標題會加「（副本）」。
+                將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額同海報都會一齊複製，名稱同時間可以喺下面改。
               </template>
             </p>
             <template v-if="modal.type === 'duplicate'">
-              <label class="field">新活動開始時間<input v-model="dup.startsAt" type="datetime-local" required /></label>
-              <label class="field">新活動報名截止時間<input v-model="dup.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+              <label class="field">新活動名稱<input v-model="dup.title" type="text" required /></label>
+              <label class="field">新活動開始時間<input v-model="dup.startsAt" type="datetime-local" required @change="onDupStartsChange" /></label>
+              <label class="field">新活動報名截止時間<input v-model="dup.closesAt" type="datetime-local" @input="dupClosesEdited = true" /> <span style="font-weight:400;color:var(--muted)">（預設同開始時間一樣；留空 = 直到活動開始）</span></label>
             </template>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="modal = null">取消</button>
