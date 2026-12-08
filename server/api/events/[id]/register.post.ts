@@ -1,12 +1,13 @@
 import { getDB, getKV, signToken } from '../../../utils/cloudflare'
 import { sendMail, fmtHKT } from '../../../utils/mail'
+import { qrToPngDataUrl } from '../../../utils/qr-png'
 import { GROUPS, UNIT_CODES, GRADES } from '../../../../shared/registration-options'
 import { googleCalendarUrl } from '../../../../shared/calendar'
-// NOTE: no top-level `import QRCode from 'qrcode'` here. That package pulls
-// in pngjs, whose Node stream base class does not resolve in the Workers
-// bundle — module evaluation crashes (util.inherits: superCtor.prototype
-// undefined) and EVERY registration 500s, even before validation. The QR
-// PNG is generated lazily inside the email block below instead.
+// NOTE: no `qrcode` import here (top-level or lazy). That package cannot
+// run in the Workers runtime — its PNG path needs a DOM canvas and its
+// pngjs dependency crashes module evaluation — so the email went out
+// without the QR attachment. The QR PNG is rendered with the workerd-safe
+// helper in server/utils/qr-png.ts instead.
 
 // POST /api/events/:id/register  body: { email }
 // Free event, email is the only required field.
@@ -111,15 +112,16 @@ export default defineEventHandler(async (event) => {
   // the QR code is attached as a PNG so the participant does not have to
   // screenshot the success page. Skipped silently when Resend is not set up.
   try {
-    // QR PNG is generated lazily (see the note at the top of this file):
-    // if it fails, the email still sends without the attachment — the
+    // QR PNG rendered with the workerd-safe helper (see server/utils/qr-png.ts).
+    // If it fails, the email still sends without the attachment — the
     // success page shows the QR anyway.
     let base64 = ''
+    let qrDataUrl = ''
     try {
-      const { default: QRCode } = await import('qrcode')
-      const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
-      base64 = qrPng.split(',')[1] || ''
+      qrDataUrl = await qrToPngDataUrl(qrToken, 260)
+      base64 = qrDataUrl.split(',')[1] || ''
     } catch { /* attachment unavailable */ }
+    const qrImg = qrDataUrl ? `<p><img src="${qrDataUrl}" alt="簽到 QR code" width="260" height="260" /></p>` : ''
     const calUrl = googleCalendarUrl({ title: ev.title, startsAt: ev.starts_at, location: ev.location, description: ev.description || '' })
     // Self-service cancel link for the confirmation / waitlist email.
     // Built from the request origin so it works on any deployment.
@@ -128,7 +130,7 @@ export default defineEventHandler(async (event) => {
       ? `【報名成功】${ev.title} — 請保存 QR code 簽到`
       : `【已加入候補】${ev.title}`
     const bodyHtml = status === 'confirmed'
-      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p><p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p><p>如需取消報名，請按呢度：<a href="${cancelUrl}">取消報名</a>。取消之後 QR code 會即時失效。</p>`
+      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示以下 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p>${qrImg}<p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p><p>如需取消報名，請按呢度：<a href="${cancelUrl}">取消報名</a>。取消之後 QR code 會即時失效。</p>`
       : `<p>${staffName}，你好！</p><p>「${ev.title}」名額已滿，你已加入候補名單。有空位嗰陣會按次序自動補上，並再用電郵通知你。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>如需退出候補名單，請按呢度：<a href="${cancelUrl}">取消報名</a>。</p>`
     await sendMail({
       to: email, subject, html: bodyHtml,
