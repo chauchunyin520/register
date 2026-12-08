@@ -6,7 +6,13 @@ const statusFilter = ref('all')
 const page = ref(1)
 const total = ref(0)
 const totalPages = ref(1)
-const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0 })
+const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0, archived: 0 })
+const archivedEnabled = ref(false)
+const filterPills = computed(() => {
+  const base = [{ k: 'all', label: '全部' }, { k: 'open', label: '開放報名' }, { k: 'closed', label: '已截止' }, { k: 'cancelled', label: '已取消' }]
+  if (archivedEnabled.value) base.push({ k: 'archived', label: '已歸檔' })
+  return base
+})
 const modal = ref<{ type: 'delete' | 'duplicate', event: any } | null>(null)
 const showCreate = ref(false)
 const { notice, error, flashNotice, flashError } = useToast()
@@ -22,6 +28,7 @@ async function load() {
     total.value = data.total
     totalPages.value = data.totalPages
     counts.value = data.counts
+    archivedEnabled.value = data.archivedEnabled ?? false
     page.value = data.page
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '載入活動失敗')
@@ -35,6 +42,16 @@ function setFilter(s: string) {
 function goPage(p: number) {
   page.value = p
   load()
+}
+async function setArchived(e: any, archived: boolean) {
+  busy.value = true
+  try {
+    await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived } })
+    flashNotice(archived ? `✅ 已歸檔「${e.title}」` : `✅ 已取消歸檔「${e.title}」`)
+    await load()
+  } catch (err: any) {
+    flashError(err?.data?.statusMessage || '歸檔失敗')
+  } finally { busy.value = false }
 }
 await load()
 
@@ -156,7 +173,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <section class="panel" style="max-width:760px;margin-bottom:1.5rem">
       <h1 style="font-size:1.2rem">📋 現有活動（{{ total }}）</h1>
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
-        <button v-for="f in [{k:'all',label:'全部'},{k:'open',label:'開放報名'},{k:'closed',label:'已截止'},{k:'cancelled',label:'已取消'}]" :key="f.k" type="button"
+        <button v-for="f in filterPills" :key="f.k" type="button"
           @click="setFilter(f.k)"
           :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
           {{ f.label }}（{{ counts[f.k] || 0 }}）
@@ -173,6 +190,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
             <button class="btn secondary" @click="modal = { type: 'duplicate', event: e }">📋 複製活動</button>
+            <button v-if="archivedEnabled" class="btn secondary" @click="setArchived(e, !e.archived)">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
             <button class="btn secondary" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="(e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
