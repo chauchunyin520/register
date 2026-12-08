@@ -15,13 +15,24 @@ export default defineEventHandler(async (event) => {
   const reg = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(registrationId).first()
   if (!reg) throw createError({ statusCode: 404, statusMessage: '找不到報名紀錄' })
   // Include the event so the check-in page can show which event this is for.
+  // SELECT * (not a column list) so this keeps working if the archived
+  // column is missing: ev.archived is then undefined, i.e. not archived.
   const ev = await db.prepare(
-    'SELECT id, title, starts_at, location FROM events WHERE id = ?'
+    'SELECT * FROM events WHERE id = ?'
   ).bind(reg.event_id).first()
   if (reg.status === 'cancelled' || reg.status === 'waitlisted') {
     throw createError({ statusCode: 400, statusMessage: `此報名狀態為 ${reg.status}，不能簽到` })
   }
   if (reg.status === 'checked_in') return { ...reg, event: ev, alreadyCheckedIn: true }
+  // An archived or cancelled event takes no new check-ins, even with a
+  // valid QR. A merely closed event still checks in: registration closes
+  // before the event starts, and check-in happens at the door.
+  if ((ev as any)?.archived) {
+    throw createError({ statusCode: 400, statusMessage: '此活動已歸檔，唔可以簽到' })
+  }
+  if ((ev as any)?.status === 'cancelled') {
+    throw createError({ statusCode: 400, statusMessage: '此活動已取消，唔可以簽到' })
+  }
 
   await db.prepare(
     `UPDATE registrations SET status = 'checked_in', checked_in_at = datetime('now') WHERE id = ?`
