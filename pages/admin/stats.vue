@@ -69,15 +69,15 @@ onMounted(() => {
         <span>❌ 已取消 <strong>{{ cancelled.length }}</strong></span>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.25rem">
-        <section v-for="blk in [{title:'組別', data: byGroup},{title:'單位代碼', data: byUnit},{title:'職系', data: byGrade}]" :key="blk.title" class="panel" style="max-width:none;padding:1.25rem">
-          <h2 style="margin:.1rem 0 .9rem;font-size:1.1rem">{{ blk.title }}</h2>
+      <div style="display:grid;grid-template-columns:1fr;gap:1.25rem">
+        <section v-for="blk in [{title:'組別', data: byGroup},{title:'單位代碼', data: byUnit},{title:'職系', data: byGrade}]" :key="blk.title" class="panel" style="max-width:none;padding:1.5rem 1.75rem">
+          <h2 style="margin:.1rem 0 1.1rem;font-size:1.3rem">{{ blk.title }}</h2>
           <p v-if="!blk.data.length" class="meta">暫時未有數據</p>
-          <div v-for="[label, n] in blk.data" :key="label" style="margin-bottom:.7rem">
-            <div style="display:flex;justify-content:space-between;font-size:.95rem;margin-bottom:.25rem">
+          <div v-for="[label, n] in blk.data" :key="label" style="margin-bottom:1rem">
+            <div style="display:flex;justify-content:space-between;font-size:1.1rem;margin-bottom:.35rem">
               <span>{{ label }}</span><strong>{{ n }} 人</strong>
             </div>
-            <div class="seats"><div class="bar" style="height:9px"><i :style="{ width: Math.round(n / maxCount * 100) + '%' }" /></div></div>
+            <div class="seats"><div class="bar" style="height:14px"><i :style="{ width: Math.round(n / maxCount * 100) + '%' }" /></div></div>
           </div>
         </section>
       </div>
