@@ -4,9 +4,14 @@ import { logAdmin } from './audit'
 // Admin event management. The public GET /api/events only lists open events;
 // admins need every event (closed / cancelled included) with seat counts.
 
-async function listEvents(db: any, status?: string | null, limit?: number, offset?: number) {
-  const where = status ? 'WHERE e.status = ?' : ''
-  const args: any[] = status ? [status] : []
+async function hasArchivedColumn(db: any) {
+  const row: any = await db.prepare(
+    `SELECT count(*) AS n FROM pragma_table_info('events') WHERE name = 'archived'`
+  ).first()
+  return (row?.n ?? 0) > 0
+}
+
+async function listEvents(db: any, where = '', args: any[] = [], limit?: number, offset?: number) {
   let sql = `
     SELECT e.*,
       (SELECT COUNT(*) FROM registrations r
@@ -21,7 +26,7 @@ async function listEvents(db: any, status?: string | null, limit?: number, offse
   `
   if (limit !== undefined) {
     sql += ' LIMIT ? OFFSET ?'
-    args.push(limit, offset ?? 0)
+    args = [...args, limit, offset ?? 0]
   }
   const { results } = await db.prepare(sql).bind(...args).all()
   return results.map((e: any) => ({ ...e, seatsLeft: Math.max(0, e.capacity - e.taken) }))
@@ -30,7 +35,9 @@ async function listEvents(db: any, status?: string | null, limit?: number, offse
 // GET /api/admin/events
 // Without pagination params returns the plain array (used by admin
 // dropdowns on the stats / live / registrations / print pages). With
-// ?status=&page=&limit= returns { events, total, page, limit, totalPages, counts }.
+// ?status=&page=&limit= returns { events, total, page, limit, totalPages,
+// counts, archivedEnabled }. Archived events are hidden by default; the
+// status filter value 'archived' lists only archived events.
 export const adminListEvents = async (event: any) => {
   await requireAdmin(event)
   const db = getDB(event)
@@ -38,25 +45,49 @@ export const adminListEvents = async (event: any) => {
   if (query.page === undefined && query.limit === undefined) {
     return listEvents(db)
   }
-  const status = ['open', 'closed', 'cancelled'].includes(String(query.status)) ? String(query.status) : null
+  const archivedEnabled = await hasArchivedColumn(db)
+  const filter = String(query.status || 'all')
+  const isArchivedView = filter === 'archived'
+  const status = ['open', 'closed', 'cancelled'].includes(filter) ? filter : null
+  const conds: string[] = []
+  const args: any[] = []
+  if (status) { conds.push('e.status = ?'); args.push(status) }
+  if (archivedEnabled) {
+    conds.push(isArchivedView ? 'e.archived = 1' : 'e.archived = 0')
+  }
+  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
   const limit = Math.min(50, Math.max(1, Number(query.limit) || 10))
   let page = Math.max(1, Number(query.page) || 1)
   const totalRow: any = await db.prepare(
-    `SELECT COUNT(*) AS n FROM events e ${status ? 'WHERE e.status = ?' : ''}`
-  ).bind(...(status ? [status] : [])).first()
+    `SELECT COUNT(*) AS n FROM events e ${where}`
+  ).bind(...args).first()
   const total = totalRow?.n ?? 0
   const totalPages = Math.max(1, Math.ceil(total / limit))
   if (page > totalPages) page = totalPages
-  const events = await listEvents(db, status, limit, (page - 1) * limit)
-  const { results: countRows } = await db.prepare(
-    `SELECT status, COUNT(*) AS n FROM events GROUP BY status`
-  ).all()
-  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0 }
-  for (const r of countRows as any[]) {
-    counts[r.status] = r.n
-    counts.all += r.n
+  const events = await listEvents(db, where, args, limit, (page - 1) * limit)
+  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0, archived: 0 }
+  if (archivedEnabled) {
+    const { results } = await db.prepare(
+      `SELECT status, COUNT(*) AS n FROM events WHERE archived = 0 GROUP BY status`
+    ).all()
+    for (const r of results as any[]) {
+      counts[r.status] = r.n
+      counts.all += r.n
+    }
+    const archivedRow: any = await db.prepare(
+      `SELECT COUNT(*) AS n FROM events WHERE archived = 1`
+    ).first()
+    counts.archived = archivedRow?.n ?? 0
+  } else {
+    const { results } = await db.prepare(
+      `SELECT status, COUNT(*) AS n FROM events GROUP BY status`
+    ).all()
+    for (const r of results as any[]) {
+      counts[r.status] = r.n
+      counts.all += r.n
+    }
   }
-  return { events, total, page, limit, totalPages, counts }
+  return { events, total, page, limit, totalPages, counts, archivedEnabled }
 }
 
 // POST /api/admin/events  body: { title, description?, startsAt, location?, capacity, closesAt? }
