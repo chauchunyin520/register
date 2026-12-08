@@ -16,7 +16,7 @@ const now = Date.now()
 const in24h = now + 24 * 60 * 60 * 1000
 
 const { results} = await db.prepare(
-`SELECT * FROM events WHERE status = 'open' AND starts_at IS NOT NULL`
+`SELECT * FROM events WHERE status IN ('open','closed') AND starts_at IS NOT NULL`
 ).all()
 const upcoming = (results as any[]).filter((ev) => {
 const t = new Date(ev.starts_at).getTime()
@@ -35,7 +35,7 @@ for (const r of regs as any[]) {
 const ok = await sendMail({
 to: String(r.email),
 subject: `${ev.title} — 聽日 ${fmtHKT(ev.starts_at)}`,
-html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，聽日就係「${ev.title}」喇。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗可以喺報名頁用返同一個電郵重新報名攞返。</p>`
+html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，聽日就係「${ev.title}」喇。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗請聯絡工作人員。</p>`
 })
 if (ok) {
 await db.prepare(`UPDATE registrations SET reminded_at = datetime('now') WHERE id =?`).bind(r.id).run()
