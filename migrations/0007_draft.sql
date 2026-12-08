@@ -1,0 +1,11 @@
+-- Draft flag for events (migration 0007).
+-- A draft event is fully prepared in the admin area but not published:
+-- it is hidden from the public list/detail page, cannot be registered
+-- for, and does not appear in the admin dropdowns. Publishing is just
+-- setting draft back to 0.
+-- This is a plain ALTER TABLE ADD COLUMN (same as the 0006 archive flag),
+-- deliberately NOT a change to the events.status CHECK constraint: the
+-- earlier draft attempt tried to add 'draft' to the CHECK, which needs a
+-- full table rebuild and failed on the live database with a FOREIGN KEY
+-- constraint error (registrations.event_id references events.id).
+ALTER TABLE events ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
