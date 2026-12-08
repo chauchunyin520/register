@@ -33,6 +33,9 @@ export default defineEventHandler(async (event) => {
   if ((ev as any)?.status === 'cancelled') {
     throw createError({ statusCode: 400, statusMessage: '此活動已取消，唔可以簽到' })
   }
+  if ((ev as any)?.draft) {
+    throw createError({ statusCode: 400, statusMessage: '此活動係草稿，未開放報名，唔可以簽到' })
+  }
 
   await db.prepare(
     `UPDATE registrations SET status = 'checked_in', checked_in_at = datetime('now') WHERE id = ?`
