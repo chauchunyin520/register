@@ -46,6 +46,7 @@ export default defineEventHandler(async (event) => {
   const db = getDB(event)
   const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+  if ((ev as any).draft) throw createError({ statusCode: 400, statusMessage: '此活動係草稿，未開放報名' })
   if (ev.status !== 'open') throw createError({ statusCode: 400, statusMessage: '此活動已停止報名' })
   // Registration closes at closes_at if set, otherwise at the event start.
   const effectiveClose = ev.closes_at || ev.starts_at
