@@ -1,4 +1,4 @@
-import { getDB, requireAdmin } from './cloudflare'
+import { getDB, getKV, requireAdmin } from './cloudflare'
 import { logAdmin } from './audit'
 
 // Admin event management. The public GET /api/events only lists open events;
@@ -52,6 +52,10 @@ export const adminCreateEvent = async (event: any) => {
   ).bind(id, title, String(body?.description || '').trim() || null,
     new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
     capacity, closesAt ? new Date(closesAt).toISOString() : null).run()
+  // A new event changes the public list, so drop the cached list —
+  // otherwise GET /api/events would keep showing the old list for up to 60s.
+  const kv = getKV(event)
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
   await logAdmin(db, 'event_create', 'event', id, title)
   return { id }
 }
