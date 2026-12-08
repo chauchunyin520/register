@@ -1,6 +1,9 @@
 import { getDB, getKV, signToken, verifyToken } from '../../../utils/cloudflare'
 import { sendMail, fmtHKT } from '../../../utils/mail'
-import QRCode from 'qrcode'
+// NOTE: no top-level `import QRCode from 'qrcode'` — that package pulls in
+// pngjs, whose Node stream base class does not resolve in the Workers
+// bundle, crashing module evaluation and 500ing every request to this
+// route. The QR PNG is generated lazily inside the try block below.
 
 // POST /api/registrations/:id/cancel  body: { token }
 // The QR token doubles as the owner's proof, so no login is needed to cancel.
@@ -42,8 +45,12 @@ export default defineEventHandler(async (event) => {
         const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
         if (ev) {
           const qrToken = await signToken(String(next.id), config.checkinSecret)
-          const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
-          const base64 = qrPng.split(',')[1] || ''
+          let base64 = ''
+          try {
+            const { default: QRCode } = await import('qrcode')
+            const qrPng = await QRCode.toDataURL(qrToken, { width: 260 })
+            base64 = qrPng.split(',')[1] || ''
+          } catch { /* attachment unavailable; email still sends */ }
           await sendMail({
             to: String(next.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
