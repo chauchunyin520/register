@@ -121,12 +121,15 @@ export default defineEventHandler(async (event) => {
       base64 = qrPng.split(',')[1] || ''
     } catch { /* attachment unavailable */ }
     const calUrl = googleCalendarUrl({ title: ev.title, startsAt: ev.starts_at, location: ev.location, description: ev.description || '' })
+    // Self-service cancel link for the confirmation / waitlist email.
+    // Built from the request origin so it works on any deployment.
+    const cancelUrl = `${getRequestURL(event).origin}/cancel?id=${id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}`
     const subject = status === 'confirmed'
       ? `【報名成功】${ev.title} — 請保存 QR code 簽到`
       : `【已加入候補】${ev.title}`
     const bodyHtml = status === 'confirmed'
-      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p><p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p>`
-      : `<p>${staffName}，你好！</p><p>「${ev.title}」名額已滿，你已加入候補名單。有空位嗰陣會按次序自動補上，並再用電郵通知你。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p>`
+      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p><p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p><p>如需取消報名，請按呢度：<a href="${cancelUrl}">取消報名</a>。取消之後 QR code 會即時失效。</p>`
+      : `<p>${staffName}，你好！</p><p>「${ev.title}」名額已滿，你已加入候補名單。有空位嗰陣會按次序自動補上，並再用電郵通知你。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>如需退出候補名單，請按呢度：<a href="${cancelUrl}">取消報名</a>。</p>`
     await sendMail({
       to: email, subject, html: bodyHtml,
       attachments: status === 'confirmed' && base64
