@@ -1,9 +1,15 @@
 <script setup lang="ts">
-const { data: events } = await useFetch('/api/events')
+const page = ref(1)
+const limit = 10
+const { data } = await useFetch('/api/events', { query: { page, limit } })
+const events = computed(() => data.value?.events || [])
+const total = computed(() => data.value?.total || 0)
+const totalPages = computed(() => data.value?.totalPages || 1)
 
 function fmtDate(iso: string) {
   const d = new Date(iso)
   return isNaN(d.getTime()) ? iso : d.toLocaleString('zh-HK', {
+    timeZone: 'Asia/Hong_Kong',
     year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
     hour: '2-digit', minute: '2-digit', hour12: false
   })
@@ -45,5 +51,11 @@ function pct(e: any) {
         </div>
       </article>
     </section>
+
+    <nav v-if="totalPages > 1" style="display:flex;align-items:center;justify-content:center;gap:1rem;margin-top:1.5rem">
+      <button type="button" class="btn secondary" :disabled="page <= 1" @click="page--">← 上一頁</button>
+      <span class="meta">第 {{ page }} 頁，共 {{ totalPages }} 頁（共 {{ total }} 個活動）</span>
+      <button type="button" class="btn secondary" :disabled="page >= totalPages" @click="page++">下一頁 →</button>
+    </nav>
   </main>
 </template>
