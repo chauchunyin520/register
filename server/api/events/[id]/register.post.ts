@@ -48,6 +48,13 @@ export default defineEventHandler(async (event) => {
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
   if ((ev as any).draft) throw createError({ statusCode: 400, statusMessage: '此活動係草稿，未開放報名' })
   if (ev.status !== 'open') throw createError({ statusCode: 400, statusMessage: '此活動已停止報名' })
+  // An event that has already started never accepts registrations, whatever
+  // closes_at says: old events duplicated before the close-time validation
+  // can carry a closes_at after their start, and without this check they
+  // stayed registrable after the event had already happened.
+  if (ev.starts_at && new Date(ev.starts_at) <= new Date()) {
+    throw createError({ statusCode: 400, statusMessage: '活動已經開始，唔可以再報名' })
+  }
   // Registration closes at closes_at if set, otherwise at the event start.
   const effectiveClose = ev.closes_at || ev.starts_at
   if (effectiveClose && new Date(effectiveClose) <= new Date()) {
