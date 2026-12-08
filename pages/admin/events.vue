@@ -7,7 +7,7 @@ const showCreate = ref(false)
 const { notice, error, flashNotice, flashError } = useToast()
 const busy = ref(false)
 
-const statusLabel: Record<string, string> = { draft: '編輯中', open: '開放報名', closed: '已截止', cancelled: '已取消' }
+const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
 
 async function load() {
   try {
@@ -24,7 +24,7 @@ async function create() {
   busy.value = true
   try {
     await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
-    flashNotice(`✅ 已新增活動「${form.title}」（編輯中，唔會喺前台顯示）`)
+    flashNotice(`✅ 已新增活動「${form.title}」`)
     showCreate.value = false
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''
     await load()
@@ -75,7 +75,7 @@ async function confirmModal() {
   try {
     if (type === 'duplicate') {
       const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST' })
-      flashNotice(`✅ 已複製活動「${copy.title}」（編輯中），記得改返時間`)
+      flashNotice(`✅ 已複製活動「${copy.title}」，記得改返時間`)
     } else {
       await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
       flashNotice(`✅ 已刪除活動「${e.title}」`)
@@ -155,7 +155,6 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <label class="field">報名截止時間<input v-model="edit.closesAt" type="datetime-local" /></label>
           <label class="field">狀態
             <select v-model="edit.status" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
-              <option value="draft">編輯中（唔會喺前台顯示）</option>
               <option value="open">開放報名</option>
               <option value="closed">已截止（唔再收報名）</option>
               <option value="cancelled">已取消</option>
@@ -186,7 +185,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
         <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
-        <p class="meta">新增嘅活動預設係「編輯中」，唔會喺前台顯示；檢查好之後喺下面「編輯設定」改做「開放報名」。</p>
+        <p class="meta">新增嘅活動會即時喺前台開放報名。</p>
         <button type="submit" class="btn block" :disabled="busy">{{ busy ? '處理緊…' : '新增活動' }}</button>
       </form>
     </section>
