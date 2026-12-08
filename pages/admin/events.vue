@@ -1,5 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'admin', layout: 'admin' })
+import { fmtDateTime } from '../../shared/dates'
 
 const events = ref<any[]>([])
 const statusFilter = ref('all')
@@ -184,7 +185,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
-            <p class="meta" style="margin:.2rem 0">🕐 {{ e.starts_at }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
+            <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
             <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
