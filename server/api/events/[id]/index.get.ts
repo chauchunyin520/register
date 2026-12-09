@@ -23,5 +23,6 @@ export default defineEventHandler(async (event) => {
   // Drafts are 404 too (checked in JS so this keeps working before
   // migration 0007 adds the draft column).
   if ((ev as any).draft) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
-  return { ...ev, seatsLeft: Math.max(0, (ev as any).capacity - (ev as any).taken) }
+  const { reminder_hours, ...pub } = ev as any
+  return { ...pub, seatsLeft: Math.max(0, (ev as any).capacity - (ev as any).taken) }
 })
