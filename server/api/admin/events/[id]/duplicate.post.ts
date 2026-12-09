@@ -1,6 +1,7 @@
 import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { validateEventTimes, hasDraftColumn } from '../../../../utils/events_admin'
+import { hasReminderHoursColumn } from '../../../../utils/reminders'
 
 // POST /api/admin/events/:id/duplicate  (admin only)
 // One-click copy of an event: same description, location, capacity and
@@ -46,6 +47,10 @@ export default defineEventHandler(async (event) => {
   // published until the admin is happy with it and presses 發布. Before
   // migration 0007 the copy is open, as before.
   const draftEnabled = await hasDraftColumn(db)
+  // A copy inherits the source event's reminder settings (migration
+  // 0008); before that migration there is nothing to copy.
+  const reminderEnabled = await hasReminderHoursColumn(db)
+  const reminderHours = reminderEnabled ? ((src as any).reminder_hours || '[24]') : null
 
   const newId = `evt-${crypto.randomUUID().slice(0, 8)}`
   let posterKey: string | null = null
@@ -66,11 +71,12 @@ export default defineEventHandler(async (event) => {
   }
 
   await db.prepare(
-    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''})
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''})`
+    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''}${reminderEnabled ? ', reminder_hours' : ''})
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''}${reminderEnabled ? ', ?' : ''})`
   ).bind(
     newId, newTitle, src.description || '', startsAt, closesAt,
-    src.location || '', src.capacity, posterKey
+    src.location || '', src.capacity, posterKey,
+    ...(reminderEnabled ? [reminderHours] : [])
   ).run()
 
   const kv = getKV(event)
