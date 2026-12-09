@@ -36,13 +36,38 @@ export default defineEventHandler(async (event) => {
   if ((ev as any)?.draft) {
     throw createError({ statusCode: 400, statusMessage: '此活動係草稿，未開放報名，唔可以簽到' })
   }
+  // Check-in only works on the event day (Hong Kong date). A QR scanned
+  // days early or late would otherwise mark attendance for the wrong day.
+  // An invalid start time skips the check (fail open) — all write paths
+  // validate the format, so this should not happen.
+  const startMs = (ev as any)?.starts_at ? new Date((ev as any).starts_at).getTime() : NaN
+  if (!isNaN(startMs)) {
+    const hkDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
+    if (hkDay(startMs) > hkDay(Date.now())) {
+      throw createError({ statusCode: 400, statusMessage: '未到活動當日，唔可以簽到' })
+    }
+    if (hkDay(startMs) < hkDay(Date.now())) {
+      throw createError({ statusCode: 400, statusMessage: '活動已經結束，唔可以簽到' })
+    }
+  }
 
   // Store the check-in time as an ISO string in UTC, not SQLite
   // datetime('now'): the naive 'YYYY-MM-DD HH:MM:SS' form has no timezone
   // marker and used to display 8 hours early in Hong Kong.
-  await db.prepare(
-    `UPDATE registrations SET status = 'checked_in', checked_in_at = ? WHERE id = ?`
+  // The UPDATE is conditional on status = 'confirmed': two scans of the
+  // same QR at the same moment must not both succeed. If this update
+  // affects 0 rows, the status changed under us — re-read and report
+  // the real state instead of overwriting it.
+  const done = await db.prepare(
+    `UPDATE registrations SET status = 'checked_in', checked_in_at = ? WHERE id = ? AND status = 'confirmed'`
   ).bind(new Date().toISOString(), registrationId).run()
+  if (!done.meta?.changes) {
+    const current = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(registrationId).first()
+    if (current && (current as any).status === 'checked_in') {
+      return { ...current, event: ev, alreadyCheckedIn: true }
+    }
+    throw createError({ statusCode: 400, statusMessage: `此報名狀態為 ${(current as any)?.status || '未知'}，不能簽到` })
+  }
 
   // Re-read so the reply carries the real checked_in_at, not the pre-update row.
   const updated = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(registrationId).first()
