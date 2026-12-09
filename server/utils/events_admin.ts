@@ -74,10 +74,21 @@ export const adminListEvents = async (event: any) => {
   // filters and counts all agree with the public site. Idempotent and
   // best-effort; never blocks the list. (Reopening needs the close time
   // extended as well, or the next list load closes it again.)
+  // (Fix 4a) Drafts must not be auto-closed: a draft whose close time
+  // has passed stays 'open' until it is published, otherwise publishing
+  // it later would leave it 'closed' and invisible on the public site.
+  // Pre-0007 databases have no draft column, so check for it first —
+  // referencing the column unconditionally would make the UPDATE fail
+  // (caught below, but it would also stop auto-closing every non-draft
+  // event on those databases).
   try {
+    const draftEnabledForClose = await hasDraftColumn(db)
     await db.prepare(
-      `UPDATE events SET status = 'closed' WHERE status = 'open'
-       AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
+      draftEnabledForClose
+        ? `UPDATE events SET status = 'closed' WHERE status = 'open' AND draft = 0
+           AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
+        : `UPDATE events SET status = 'closed' WHERE status = 'open'
+           AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
     ).run()
   } catch { /* best-effort */ }
   const query = getQuery(event)
