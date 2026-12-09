@@ -3,6 +3,7 @@ import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { sendRegistrationEmail } from '../../../utils/registration-mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
+import { hkDay } from '../../../utils/hk-date'
 // NOTE: no `qrcode` import here — that package cannot run in the Workers
 // runtime (its PNG path needs a DOM canvas; its pngjs dependency crashes
 // module evaluation). The QR PNG is rendered with the workerd-safe helper
@@ -51,25 +52,51 @@ export default defineEventHandler(async (event) => {
          AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
       ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
       if (!claimed.meta?.changes) {
+        // Distinguish the two causes: no free seat, or the status changed
+        // under us (someone else confirmed, checked in or cancelled it).
+        const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(id).first()
+        if (current && occupiesSeat(String((current as any).status))) {
+          throw createError({ statusCode: 400, statusMessage: '此報名已經係已確認／已簽到' })
+        }
         throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
       }
     } else {
-      await db.prepare('UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ?')
-        .bind(next, nextCheckedInAt, id).run()
+      // No event record: no capacity to check, but still make the update
+      // conditional on the status we read, or a concurrent change would
+      // be silently overwritten.
+      const done = await db.prepare(
+        `UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ? AND status IN ('waitlisted','cancelled')`
+      ).bind(next, nextCheckedInAt, id).run()
+      if (!done.meta?.changes) {
+        throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+      }
     }
   } else {
-    await db.prepare('UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ?')
-      .bind(next, nextCheckedInAt, id).run()
+    // Conditional on the status we read: two admins changing the same
+    // registration at once must not both promote (see the auto-promotion
+    // block below). A 0-row update means the status changed under us.
+    // (A no-op change to the same status is not a conflict: SQLite may
+    // report 0 changes for it, so only treat it as one when the status
+    // actually differs.)
+    const done = await db.prepare(
+      `UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ? AND status = ?`
+    ).bind(next, nextCheckedInAt, id, reg.status).run()
+    if (!done.meta?.changes && next !== reg.status) {
+      throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+    }
   }
 
   // A seat was freed: promote the earliest waitlisted (other than this row).
   // Only when the event can still take check-ins — a cancelled, archived
   // or draft event must not gain new confirmed registrations (their QR
   // would be refused at check-in, and the promotion email would promise
-  // something that cannot happen). Manual status changes by the admin are
+  // something that cannot happen). The event day must not have passed
+  // either, for the same reason. Manual status changes by the admin are
   // deliberately not gated this way, so records can still be corrected
   // by hand; only the automatic promotion is gated.
-  const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft
+  const startMs = (ev as any)?.starts_at ? new Date((ev as any).starts_at).getTime() : NaN
+  const dayNotPassed = isNaN(startMs) || hkDay(startMs) >= hkDay(Date.now())
+  const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft && dayNotPassed
   if (promotable && occupiesSeat(reg.status as string) && !occupiesSeat(next)) {
     // Two concurrent updates can pick the same waitlisted person. The
     // conditional UPDATE makes only one of them win; the loser retries
