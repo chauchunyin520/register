@@ -1,6 +1,7 @@
 import { getDB, getKV, requireAdmin, signToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
+import { sendRegistrationEmail } from '../../../utils/registration-mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
 // NOTE: no `qrcode` import here — that package cannot run in the Workers
 // runtime (its PNG path needs a DOM canvas; its pngjs dependency crashes
@@ -35,19 +36,31 @@ export default defineEventHandler(async (event) => {
   if (next === 'checked_in' && reg.status !== 'confirmed') {
     throw createError({ statusCode: 400, statusMessage: '只有已確認的報名可以簽到' })
   }
-  if (next === 'confirmed' && !occupiesSeat(reg.status as string)) {
-    const { results } = await db.prepare(
-      `SELECT COUNT(*) AS c FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')`
-    ).bind(reg.event_id).all()
-    const taken = Number((results[0] as any)?.c || 0)
-    if (ev && taken >= Number(ev.capacity)) {
-      throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
-    }
-  }
 
   const checkedInAt = next === 'checked_in' ? (reg.checked_in_at || new Date().toISOString()) : reg.checked_in_at
-  await db.prepare('UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ?')
-    .bind(next, next === 'checked_in' ? checkedInAt : reg.checked_in_at, id).run()
+  // A cancelled registration carries no check-in time.
+  const nextCheckedInAt = next === 'cancelled' ? null : (next === 'checked_in' ? checkedInAt : reg.checked_in_at)
+  if (next === 'confirmed' && !occupiesSeat(reg.status as string)) {
+    // Atomic seat claim: check the seat and take it in one conditional
+    // UPDATE, or two admins promoting at once can overfill the event
+    // (both pass a count check, both update). If the event record is
+    // missing, fall back to the plain update below.
+    if (ev) {
+      const claimed = await db.prepare(
+        `UPDATE registrations SET status = 'confirmed', checked_in_at = ? WHERE id = ? AND status IN ('waitlisted','cancelled')
+         AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
+      ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
+      if (!claimed.meta?.changes) {
+        throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
+      }
+    } else {
+      await db.prepare('UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ?')
+        .bind(next, nextCheckedInAt, id).run()
+    }
+  } else {
+    await db.prepare('UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ?')
+      .bind(next, nextCheckedInAt, id).run()
+  }
 
   // A seat was freed: promote the earliest waitlisted (other than this row).
   // Only when the event can still take check-ins — a cancelled, archived
@@ -58,15 +71,23 @@ export default defineEventHandler(async (event) => {
   // by hand; only the automatic promotion is gated.
   const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft
   if (promotable && occupiesSeat(reg.status as string) && !occupiesSeat(next)) {
-    const nextInLine = await db.prepare(
-      `SELECT id FROM registrations WHERE event_id = ? AND status = 'waitlisted' AND id != ?
-       ORDER BY created_at ASC LIMIT 1`
-    ).bind(reg.event_id, id).first()
-    if (nextInLine) {
-      await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(nextInLine.id).run()
+    // Two concurrent updates can pick the same waitlisted person. The
+    // conditional UPDATE makes only one of them win; the loser retries
+    // with the next person in line (at most 3 attempts).
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const nextInLine = await db.prepare(
+        `SELECT id FROM registrations WHERE event_id = ? AND status = 'waitlisted' AND id != ?
+         ORDER BY created_at ASC LIMIT 1`
+      ).bind(reg.event_id, id).first()
+      if (!nextInLine) break
+      const done = await db.prepare(
+        `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
+      ).bind(nextInLine.id).run()
+      if (!done.meta?.changes) continue // someone else took them; try the next one
       promoted = String(nextInLine.id)
       // Attach their QR code: a waitlisted person never got one by email, so
       // "show your original QR" would otherwise leave them with nothing to show.
+      let emailed = false
       try {
         const promotedRow = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(nextInLine.id).first()
         if (promotedRow && ev) {
@@ -76,14 +97,21 @@ export default defineEventHandler(async (event) => {
           try {
             base64 = await qrToPngBase64(qrToken, 260)
           } catch { /* attachment unavailable; email still sends */ }
-          await sendMail({
+          emailed = await sendMail({
             to: String(promotedRow.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
             html: `<p>${promotedRow.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
             attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
+          if (!emailed && (config as any).resendApiKey && (config as any).mailFrom) {
+            // Only record real failures: when Resend is not configured at
+            // all, every send "fails" by design and the admin already knows.
+            await logAdmin(db, 'email_failed', 'registration', String(promotedRow.id),
+              `「${(ev as any)?.title || ''}」候補轉正電郵寄送失敗（${promotedRow.email}）`)
+          }
         }
       } catch { /* best-effort only */ }
+      break
     }
   }
 
@@ -93,5 +121,21 @@ export default defineEventHandler(async (event) => {
   await logAdmin(db, 'registration_status', 'registration', id,
     `「${(ev as any)?.title || ''}」${reg.staff_name || reg.email}：${reg.status} → ${next}${promoted ? '（候補自動轉正）' : ''}`)
   const updated = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(id).first()
+  // A manual waitlist → confirmed promotion must tell the participant:
+  // they need the QR code, and the automatic promotion email above does
+  // not run on this path.
+  if (next === 'confirmed' && reg.status === 'waitlisted' && ev && updated) {
+    try {
+      const config = useRuntimeConfig(event)
+      const qrToken = await signToken(String(updated.id), config.checkinSecret)
+      const emailed = await sendRegistrationEmail({
+        ev, reg: updated, qrToken, origin: getRequestURL(event).origin
+      })
+      if (!emailed && (config as any).resendApiKey && (config as any).mailFrom) {
+        await logAdmin(db, 'email_failed', 'registration', String(updated.id),
+          `「${(ev as any)?.title || ''}」手動轉正電郵寄送失敗（${updated.email}）`)
+      }
+    } catch { /* best-effort only */ }
+  }
   return { ...updated, promoted }
 })
