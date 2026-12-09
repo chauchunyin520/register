@@ -68,6 +68,17 @@ async function listEvents(db: any, where = '', args: any[] = [], limit?: number,
 export const adminListEvents = async (event: any) => {
   await requireAdmin(event)
   const db = getDB(event)
+  // Lazy status transition: an event whose registration has closed is
+  // 'closed', even if nobody updated it by hand — so the admin badge,
+  // filters and counts all agree with the public site. Idempotent and
+  // best-effort; never blocks the list. (Reopening needs the close time
+  // extended as well, or the next list load closes it again.)
+  try {
+    await db.prepare(
+      `UPDATE events SET status = 'closed' WHERE status = 'open'
+       AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
+    ).run()
+  } catch { /* best-effort */ }
   const query = getQuery(event)
   const archivedEnabled = await hasArchivedColumn(db)
   const draftEnabled = await hasDraftColumn(db)
