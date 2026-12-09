@@ -10,6 +10,7 @@ const totalPages = ref(1)
 const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0 })
 const archivedEnabled = ref(false)
 const draftEnabled = ref(false)
+const reminderEnabled = ref(false)
 const filterPills = computed(() => {
   const base = [{ k: 'all', label: '全部' }, { k: 'open', label: '開放報名' }, { k: 'closed', label: '已截止' }, { k: 'cancelled', label: '已取消' }]
   if (draftEnabled.value) base.push({ k: 'draft', label: '草稿' })
@@ -57,6 +58,31 @@ function dayStatus(e: any): 'started' | 'ended' | null {
   return null
 }
 
+// Per-event reminder times (migration 0008): stored as JSON, e.g.
+// '[24,4]'. Missing / unparsable means the old default: 24 hours only.
+function parseReminderHours(raw: unknown): number[] {
+  try {
+    const v = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (Array.isArray(v)) {
+      const hours = v.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+      if (hours.length) return [...new Set(hours)].sort((a, b) => b - a)
+    }
+  } catch { /* fall through */ }
+  return [24]
+}
+function reminderLabel(e: any): string | null {
+  if (!reminderEnabled.value || e.reminder_hours === undefined) return null
+  const hours = parseReminderHours(e.reminder_hours)
+  if (!hours.length) return '唔寄提醒'
+  return `提醒：${hours.map((h) => `${h} 小時前`).join('、')}`
+}
+function toReminderHours(r24: boolean, r4: boolean): number[] {
+  const hours: number[] = []
+  if (r24) hours.push(24)
+  if (r4) hours.push(4)
+  return hours
+}
+
 async function load() {
   try {
     const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 } })
@@ -66,6 +92,7 @@ async function load() {
     counts.value = data.counts
     archivedEnabled.value = data.archivedEnabled ?? false
     draftEnabled.value = data.draftEnabled ?? false
+    reminderEnabled.value = data.reminderEnabled ?? false
     page.value = data.page
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '載入活動失敗')
@@ -103,7 +130,7 @@ async function setDraft(e: any, draft: boolean) {
 await load()
 
 // --- create form ---
-const form = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 50, closesAt: '', draft: false })
+const form = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 50, closesAt: '', draft: false, rem24: true, rem4: false })
 // Poster chosen in the create form (optional). It is uploaded right after
 // the event is created — the poster endpoint needs an event id, so the
 // upload cannot happen in the same request as the create.
@@ -116,7 +143,7 @@ function onCreatePoster(e: Event) {
 async function create() {
   busy.value = true
   try {
-    const created: any = await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt) } })
+    const created: any = await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt), reminderHours: reminderEnabled.value ? toReminderHours(form.rem24, form.rem4) : undefined } })
     let posterFailed = ''
     if (createPosterFile.value) {
       try {
@@ -132,7 +159,7 @@ async function create() {
       : `✅ 已新增活動「${form.title}」${createPosterFile.value && !posterFailed ? '（海報已上載）' : ''}`)
     if (posterFailed) flashError(`海報上載失敗：${posterFailed}，請喺編輯設定再上載`)
     showCreate.value = false
-    form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''; form.draft = false
+    form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''; form.draft = false; form.rem24 = true; form.rem4 = false
     createPosterFile.value = null
     if (createPosterInput.value) createPosterInput.value.value = ''
     // A new event is open (or a draft, if saved as one), so switch to the
@@ -146,7 +173,7 @@ async function create() {
 
 // --- edit panel ---
 const editId = ref('')
-const edit = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 0, closesAt: '', status: 'open' })
+const edit = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 0, closesAt: '', status: 'open', rem24: true, rem4: false })
 function toLocalInput(iso: string | null) {
   if (!iso) return ''
   const d = new Date(iso)
@@ -167,11 +194,13 @@ function startEdit(e: any) {
   edit.title = e.title; edit.description = e.description || ''
   edit.startsAt = toLocalInput(e.starts_at); edit.location = e.location || ''
   edit.capacity = e.capacity; edit.closesAt = toLocalInput(e.closes_at); edit.status = e.status
+  const hours = parseReminderHours(e.reminder_hours)
+  edit.rem24 = hours.includes(24); edit.rem4 = hours.includes(4)
 }
 async function saveEdit() {
   busy.value = true
   try {
-    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit, startsAt: toISO(edit.startsAt), closesAt: toISO(edit.closesAt) } })
+    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit, startsAt: toISO(edit.startsAt), closesAt: toISO(edit.closesAt), reminderHours: reminderEnabled.value ? toReminderHours(edit.rem24, edit.rem4) : undefined } })
     flashNotice('✅ 活動設定已儲存')
     editId.value = ''
     await load()
@@ -271,7 +300,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
-            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span><span v-if="reminderLabel(e)"> · {{ reminderLabel(e) }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
             <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
@@ -296,6 +325,14 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <option value="cancelled">已取消</option>
             </select>
           </label>
+          <label v-if="reminderEnabled" class="field">活動前提醒（開場前幾耐寄提醒信）
+            <span style="display:flex;gap:1rem;align-items:center;margin-top:.4rem;font-weight:400">
+              <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem24" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
+              <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem4" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 4 小時前</label>
+              <span style="color:var(--muted)">（兩個都唔揀 = 唔寄提醒）</span>
+            </span>
+          </label>
+          <p v-else class="meta">提醒個人化設定需要先執行 migration 0008（檔案喺 migrations/0008_reminder_settings.sql）。</p>
           <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB）
             <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading" @change="uploadPoster" />
           </label>
@@ -328,6 +365,14 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
         <label v-if="draftEnabled" class="field" style="display:flex;align-items:center;gap:.5rem"><input v-model="form.draft" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 儲存為草稿（唔即時開放報名，準備好之後撳「發布」）</label>
         <p v-else class="meta">草稿功能需要先執行 migration 0007（檔案喺 migrations/0007_draft.sql），執行之後呢度會多個「儲存為草稿」選項。</p>
+        <label v-if="reminderEnabled" class="field">活動前提醒（開場前幾耐寄提醒信）
+          <span style="display:flex;gap:1rem;align-items:center;margin-top:.4rem;font-weight:400">
+            <label style="display:flex;align-items:center;gap:.4rem"><input v-model="form.rem24" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
+            <label style="display:flex;align-items:center;gap:.4rem"><input v-model="form.rem4" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 4 小時前</label>
+            <span style="color:var(--muted)">（兩個都唔揀 = 唔寄提醒）</span>
+          </span>
+        </label>
+        <p v-else class="meta">提醒個人化設定需要先執行 migration 0008（檔案喺 migrations/0008_reminder_settings.sql），執行之後呢度會多個提醒時間選項。</p>
         <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB，可留空）
           <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onCreatePoster" />
         </label>
@@ -356,6 +401,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <label class="field">新活動開始時間<input v-model="dup.startsAt" type="datetime-local" required @change="onDupStartsChange" /></label>
               <label class="field">新活動報名截止時間<input v-model="dup.closesAt" type="datetime-local" @input="dupClosesEdited = true" /> <span style="font-weight:400;color:var(--muted)">（預設同開始時間一樣；留空 = 直到活動開始）</span></label>
               <p v-if="draftEnabled" class="meta" style="margin:.2rem 0 0">複製出嚟嘅活動會先儲存為草稿，準備好之後撳「發布」先會喺前台顯示。</p>
+              <p v-if="reminderEnabled" class="meta" style="margin:.2rem 0 0">複製出嚟嘅活動會沿用原本活動嘅提醒設定。</p>
             </template>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="modal = null">取消</button>
