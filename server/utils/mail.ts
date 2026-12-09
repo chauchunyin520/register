@@ -16,7 +16,10 @@ export async function sendMail(opts: {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: opts.to, subject: opts.subject, html: opts.html, attachments: opts.attachments })
+      body: JSON.stringify({ from, to: opts.to, subject: opts.subject, html: opts.html, attachments: opts.attachments }),
+      // Never hang forever on a slow provider: 10s is plenty for Resend,
+      // and a timeout counts as a failed send (callers record it).
+      signal: AbortSignal.timeout(10000)
     })
     return res.ok
   } catch {
