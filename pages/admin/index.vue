@@ -60,7 +60,7 @@ async function logout() {
       </article>
       <article class="event-card">
         <h2>✉️ 活動前提醒</h2>
-        <p class="desc">寄提醒信俾 24 小時內開場嘅活動嘅已確認參加者，每人最多寄一次。</p>
+        <p class="desc">按每個活動設定嘅提醒時間（24 小時／4 小時前）寄提醒信俾已確認參加者，每種提醒每人最多寄一次。</p>
         <button class="btn" :disabled="sendingReminder" @click="sendReminders">{{ sendingReminder ? '寄送中…' : '寄出提醒' }}</button>
         <Transition name="toast"><p v-if="reminderResult" class="desc" style="margin-top:.5rem">{{ reminderResult }}</p></Transition>
       </article>
