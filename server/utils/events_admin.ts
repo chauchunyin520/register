@@ -1,5 +1,6 @@
 import { getDB, getKV, requireAdmin } from './cloudflare'
 import { logAdmin } from './audit'
+import { normalizeReminderHours, hasReminderHoursColumn } from './reminders'
 
 // Admin event management. The public GET /api/events only lists open events;
 // admins need every event (closed / cancelled included) with seat counts.
@@ -82,6 +83,7 @@ export const adminListEvents = async (event: any) => {
   const query = getQuery(event)
   const archivedEnabled = await hasArchivedColumn(db)
   const draftEnabled = await hasDraftColumn(db)
+  const reminderEnabled = await hasReminderHoursColumn(db)
   if (query.page === undefined && query.limit === undefined) {
     // Plain array for the admin dropdowns (stats / live / registrations /
     // print). Archived and draft events are hidden there too; unarchive or
@@ -144,7 +146,7 @@ export const adminListEvents = async (event: any) => {
     ).first()
     counts.draft = draftRow?.n ?? 0
   }
-  return { events, total, page, limit, totalPages, counts, archivedEnabled, draftEnabled }
+  return { events, total, page, limit, totalPages, counts, archivedEnabled, draftEnabled, reminderEnabled }
 }
 
 // POST /api/admin/events  body: { title, description?, startsAt, location?, capacity, closesAt?, draft? }
@@ -177,11 +179,23 @@ export const adminCreateEvent = async (event: any) => {
   if (wantDraft && !draftEnabled) {
     throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0007（加入草稿功能）' })
   }
+  // Per-event reminder times (migration 0008). Not given means the column
+  // default '[24]' — the old behaviour. Asking for a setting before the
+  // migration runs is a clear error rather than silently ignoring it.
+  const reminderEnabled = await hasReminderHoursColumn(db)
+  let reminderHours: number[] | null = null
+  if (body?.reminderHours !== undefined) {
+    reminderHours = normalizeReminderHours(body.reminderHours)
+    if (!reminderEnabled) {
+      throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
+    }
+  }
   const cols = ['id', 'title', 'description', 'starts_at', 'location', 'capacity', 'closes_at', 'status']
   const vals: any[] = [id, title, String(body?.description || '').trim() || null,
     new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
     capacity, closesAt ? new Date(closesAt).toISOString() : null, 'open']
   if (draftEnabled) { cols.push('draft'); vals.push(wantDraft) }
+  if (reminderEnabled && reminderHours !== null) { cols.push('reminder_hours'); vals.push(JSON.stringify(reminderHours)) }
   await db.prepare(
     `INSERT INTO events (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
   ).bind(...vals).run()
