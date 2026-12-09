@@ -59,13 +59,25 @@ function dayStatus(e: any): 'started' | 'ended' | null {
 }
 
 // Per-event reminder times (migration 0008): stored as JSON, e.g.
-// '[24,4]'. Missing / unparsable means the old default: 24 hours only.
+// '[24,4]'. '[]' means no reminders — a valid value, NOT a missing one.
+// Only missing / unparsable / invalid values fall back to [24], matching
+// the server version in server/utils/reminders.ts.
 function parseReminderHours(raw: unknown): number[] {
+  const normalize = (values: unknown[]): number[] | null => {
+    const hours: number[] = []
+    for (const v of values) {
+      const n = Number(v)
+      if (!Number.isInteger(n) || n < 1 || n > 168) return null
+      if (!hours.includes(n)) hours.push(n)
+    }
+    if (hours.length > 5) return null
+    return hours.sort((a, b) => b - a)
+  }
   try {
     const v = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (Array.isArray(v)) {
-      const hours = v.map(Number).filter((n) => Number.isInteger(n) && n > 0)
-      if (hours.length) return [...new Set(hours)].sort((a, b) => b - a)
+      const hours = normalize(v)
+      if (hours) return hours
     }
   } catch { /* fall through */ }
   return [24]
@@ -120,8 +132,11 @@ async function setArchived(e: any, archived: boolean) {
 async function setDraft(e: any, draft: boolean) {
   busy.value = true
   try {
-    await $fetch(`/api/admin/events/${e.id}/draft`, { method: 'POST', body: { draft } })
-    flashNotice(draft ? `✅ 「${e.title}」已設為草稿` : `✅ 「${e.title}」已發布，前台可以見到`)
+    const res: any = await $fetch(`/api/admin/events/${e.id}/draft`, { method: 'POST', body: { draft } })
+    // The endpoint restores 'closed' → 'open' on publish only when the
+    // event has not started and its effective close has not passed; say
+    // so honestly when it stays closed (it needs its times extended).
+    flashNotice(draft ? `✅ 「${e.title}」已設為草稿` : (res?.status === 'open' ? `✅ 「${e.title}」已發布，前台可以見到` : `✅ 「${e.title}」已發布，但狀態係已截止，前台暫時見唔到（要改期先可以開放報名）`))
     await load()
   } catch (err: any) {
     flashError(err?.data?.statusMessage || (draft ? '設為草稿失敗' : '發布失敗'))
@@ -174,18 +189,28 @@ async function create() {
 // --- edit panel ---
 const editId = ref('')
 const edit = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 0, closesAt: '', status: 'open', rem24: true, rem4: false })
+// All event times are Hong Kong wall time (UTC+8), whatever the admin
+// browser's local timezone is: datetime-local inputs show the HKT wall
+// time and are read back as HKT, so the stored instant never shifts.
+const HKT_OFFSET_MS = 8 * 60 * 60 * 1000
 function toLocalInput(iso: string | null) {
   if (!iso) return ''
   const d = new Date(iso)
   if (isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d)
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
 }
 // datetime-local gives a naive "YYYY-MM-DDTHH:mm" with no offset.
-// The server runs in UTC and would read it as UTC, shifting the time +8h.
-// Convert it here in the browser, where it is correctly read as local time.
+// Read it as Hong Kong wall time (UTC+8) — not as the browser's local
+// time — so an admin in another timezone stores the same instant.
 function toISO(v: string) {
   if (!v) return ''
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(v)
+  if (m) {
+    const [, y, mo, da, h, mi, s] = m
+    return new Date(Date.UTC(+y, +mo - 1, +da, +h, +mi, s ? +s : 0) - HKT_OFFSET_MS).toISOString()
+  }
   const d = new Date(v)
   return isNaN(d.getTime()) ? v : d.toISOString()
 }
