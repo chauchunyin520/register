@@ -27,6 +27,6 @@ export default defineEventHandler(async (event) => {
   await logAdmin(db, 'event_delete', 'event', id, String(ev.title))
 
   const kv = getKV(event)
-  if (kv) await kv.delete('cache:events:list')
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
   return { deleted: id }
 })
