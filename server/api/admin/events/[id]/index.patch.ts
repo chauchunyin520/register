@@ -1,9 +1,10 @@
 import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { validateEventTimes } from '../../../../utils/events_admin'
+import { normalizeReminderHours, hasReminderHoursColumn } from '../../../../utils/reminders'
 
 // PATCH /api/admin/events/:id — update event settings.
-// body may include: title, description, startsAt, location, capacity, closesAt, status
+// body may include: title, description, startsAt, location, capacity, closesAt, status, reminderHours
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const id = getRouterParam(event, 'id')!
@@ -60,13 +61,28 @@ export default defineEventHandler(async (event) => {
     }
     next.status = body.status
   }
+  // Per-event reminder times (migration 0008): an array of hours before
+  // the start, e.g. [24, 4]; [] means no reminders for this event.
+  let reminderHoursSql: string | null = null
+  if (body?.reminderHours !== undefined) {
+    const hours = normalizeReminderHours(body.reminderHours)
+    if (!(await hasReminderHoursColumn(db))) {
+      throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
+    }
+    reminderHoursSql = JSON.stringify(hours)
+  }
 
+  const setCols = 'title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ?'
+  const setArgs: any[] = [next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status]
+  if (reminderHoursSql !== null) {
+    setArgs.push(reminderHoursSql)
+  }
   await db.prepare(
-    `UPDATE events SET title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ? WHERE id = ?`
-  ).bind(next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status, id).run()
+    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''} WHERE id = ?`
+  ).bind(...setArgs, id).run()
   await logAdmin(db, 'event_update', 'event', id, next.title)
 
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
-  return { id, ...next }
+  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}) }
 })
