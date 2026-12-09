@@ -1,7 +1,10 @@
-import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
+import { getDB, getKV, requireAdmin, signToken } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { validateEventTimes } from '../../../../utils/events_admin'
-import { normalizeReminderHours, hasReminderHoursColumn } from '../../../../utils/reminders'
+import { normalizeReminderHours, hasReminderHoursColumn, hasEventRemindersTable } from '../../../../utils/reminders'
+import { sendMail, fmtHKT } from '../../../../utils/mail'
+import { qrToPngBase64 } from '../../../../utils/qr-png'
+import { hkDay } from '../../../../utils/hk-date'
 
 // PATCH /api/admin/events/:id — update event settings.
 // body may include: title, description, startsAt, location, capacity, closesAt, status, reminderHours
@@ -82,7 +85,91 @@ export default defineEventHandler(async (event) => {
   ).bind(...setArgs, id).run()
   await logAdmin(db, 'event_update', 'event', id, next.title)
 
+  // Fix 5 — reschedule resets reminder claims: claims were made against
+  // the old start time, so the new time would never get reminders.
+  // Only when starts_at actually changed. Best-effort, so a missing
+  // event_reminders table (migration 0008 not run) never fails the PATCH.
+  if (next.starts_at !== ev.starts_at) {
+    try {
+      if (await hasEventRemindersTable(db)) {
+        await db.prepare(
+          `DELETE FROM event_reminders WHERE registration_id IN (SELECT id FROM registrations WHERE event_id = ?)`
+        ).bind(id).run()
+      }
+    } catch { /* best-effort: reminder claims must not break the update */ }
+  }
+
+  // Fix 2 — a capacity increase auto-promotes the earliest waitlisted
+  // registrations, up to the free seats, so a new registrant cannot jump
+  // the queue. Same gate, same conditional UPDATE + retry pattern and
+  // same email as the cancel-triggered auto-promotion in
+  // cancel.post.ts. Best-effort throughout: a promotion failure must
+  // never fail a PATCH that already increased the capacity.
+  const promoted: string[] = []
+  const capacityIncreased = body?.capacity !== undefined && next.capacity > Number(ev.capacity)
+  if (capacityIncreased) {
+    try {
+      const occupied = await db.prepare(
+        `SELECT COUNT(*) AS n FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')`
+      ).bind(id).first()
+      const freeSeats = next.capacity - (occupied?.n ?? 0)
+      // Gate on the updated event: a cancelled, archived or draft event,
+      // or one whose day has passed, must not gain new confirmed
+      // registrations — their QR would be refused at check-in, and the
+      // promotion email would promise something that cannot happen.
+      const startMs = next.starts_at ? new Date(next.starts_at).getTime() : NaN
+      const dayNotPassed = isNaN(startMs) || hkDay(startMs) >= hkDay(Date.now())
+      const promotable = next.status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft && dayNotPassed
+      if (promotable && freeSeats > 0) {
+        const config = useRuntimeConfig(event)
+        while (promoted.length < freeSeats) {
+          let claimed: any = null
+          // Two concurrent updates can pick the same waitlisted person.
+          // The conditional UPDATE makes only one of them win; the loser
+          // retries with the next person in line (at most 3 attempts).
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const nextInLine = await db.prepare(
+              `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
+            ).bind(id).first()
+            if (!nextInLine) break
+            const done = await db.prepare(
+              `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
+            ).bind(nextInLine.id).run()
+            if (!done.meta?.changes) continue // someone else took them; try the next one
+            claimed = nextInLine
+            break
+          }
+          if (!claimed) break // no more waitlisted, or all attempts lost the race
+          promoted.push(String(claimed.email))
+          // Tell the promoted person they now have a confirmed seat.
+          // Same subject/body as cancel.post.ts; attach their QR code —
+          // a waitlisted person never got one by email.
+          let emailed = false
+          try {
+            const qrToken = await signToken(String(claimed.id), config.checkinSecret)
+            let base64 = ''
+            try {
+              base64 = await qrToPngBase64(qrToken, 260)
+            } catch { /* attachment unavailable; email still sends */ }
+            emailed = await sendMail({
+              to: String(claimed.email),
+              subject: `【候補轉正】${next.title} — 你已有確認名額`,
+              html: `<p>${claimed.staff_name || ''}，你好！</p><p>「${next.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${next.location || ''}<br/>🕐 ${fmtHKT(next.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
+              attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
+            })
+          } catch { /* email failure must never fail the PATCH */ }
+          if (!emailed && (config as any).resendApiKey && (config as any).mailFrom) {
+            try {
+              await logAdmin(db, 'email_failed', 'registration', String(claimed.id),
+                `「${next.title}」候補轉正電郵寄送失敗（${claimed.email}）`)
+            } catch { /* best-effort only */ }
+          }
+        }
+      }
+    } catch { /* best-effort: promotion must not break the PATCH response */ }
+  }
+
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
-  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}) }
+  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}), promoted }
 })
