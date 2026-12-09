@@ -1,73 +1,101 @@
-import { getDB, requireAdmin} from '../../../utils/cloudflare'
-import { sendMail, fmtHKT} from '../../../utils/mail'
-import { logAdmin} from '../../../utils/audit'
+import { getDB, requireAdmin } from '../../../utils/cloudflare'
+import { sendMail, fmtHKT } from '../../../utils/mail'
+import { logAdmin } from '../../../utils/audit'
+import { parseReminderHours, reminderKind, hasEventRemindersTable } from '../../../utils/reminders'
 
 // POST /api/admin/reminders/send (admin only)
-// Sends a day-before reminder to confirmed registrations of events that
-// start within the next 24 hours and have not been reminded yet.
-// Designed to be called once a day (e.g. every morning); each registration
-// is reminded at most once: the reminder row is claimed atomically before
-// sending, so two overlapping runs cannot send the same reminder twice,
-// and a failed send releases the claim so a later run can retry.
-export default defineEventHandler(async (event) => {
-await requireAdmin(event)
-const db = getDB(event)
-const config = useRuntimeConfig(event)
-const mailConfigured = Boolean((config as any).resendApiKey && (config as any).mailFrom)
-const now = Date.now()
-const in24h = now + 24 * 60 * 60 * 1000
-
-const { results} = await db.prepare(
-`SELECT * FROM events WHERE status IN ('open','closed') AND starts_at IS NOT NULL`
-).all()
+// Sends reminders to confirmed registrations, per event and per rule.
+// Each event stores its own reminder times in reminder_hours (JSON array
+// of hours before the start, e.g. [24,4]; default [24]; [] means none).
+// A rule fires when the event starts within that many hours — at most
+// once per registration per rule: the send is recorded in event_reminders
+// first (atomic claim), so two overlapping runs cannot send the same
+// reminder twice, and a failed send releases the claim so a later run
+// can retry. Designed to be called every hour (Worker cron); pressing
+// the dashboard button any time works the same way.
 // Archived and draft events never send reminders — same rule as
-// promotion and resend. Filtered in JS (not SQL) so this keeps working
-// if the columns are missing: ev.archived is then undefined.
-const upcoming = (results as any[]).filter((ev) => {
-if ((ev as any).archived || (ev as any).draft) return false
-const t = new Date(ev.starts_at).getTime()
-return!isNaN(t) && t > now && t <= in24h
-})
+// promotion and resend.
+export default defineEventHandler(async (event) => {
+  await requireAdmin(event)
+  const db = getDB(event)
+  const config = useRuntimeConfig(event)
+  const mailConfigured = Boolean((config as any).resendApiKey && (config as any).mailFrom)
+  if (!(await hasEventRemindersTable(db))) {
+    throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
+  }
+  const now = Date.now()
 
-let sent = 0
-let failed = 0
-const details: { event: string; sent: number}[] = []
-for (const ev of upcoming) {
-const { results: regs} = await db.prepare(
-`SELECT * FROM registrations
-WHERE event_id =? AND status = 'confirmed' AND reminded_at IS NULL`
-).bind(ev.id).all()
-let n = 0
-// Send in small concurrent batches (5 at a time) instead of one by one.
-const list = regs as any[]
-for (let i = 0; i < list.length; i += 5) {
-const chunk = list.slice(i, i + 5)
-const outcomes = await Promise.allSettled(chunk.map(async (r) => {
-// Claim the row first (atomic): only the run that flips reminded_at
-// from NULL owns this reminder.
-const claimed = await db.prepare(
-`UPDATE registrations SET reminded_at =? WHERE id =? AND reminded_at IS NULL`
-).bind(new Date().toISOString(), r.id).run()
-if (!claimed.meta?.changes) return 'skipped'
-const ok = await sendMail({
-to: String(r.email),
-subject: `${ev.title}`,
-html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，「${ev.title}」將於 ${fmtHKT(ev.starts_at)} 舉行。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗請聯絡工作人員。</p>`
-})
-if (!ok) {
-// Release the claim so a later run can retry.
-await db.prepare(`UPDATE registrations SET reminded_at = NULL WHERE id =?`).bind(r.id).run()
-return 'failed'
-}
-return 'sent'
-}))
-for (const o of outcomes) {
-if (o.status === 'fulfilled' && o.value === 'sent') { sent++; n++}
-else if (o.status === 'fulfilled' && o.value === 'failed') failed++
-}
-}
-details.push({ event: ev.title, sent: n})
-}
-await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒${failed? `，${failed} 封失敗`: ''}`)
-return { checkedEvents: upcoming.length, sent, failed, details, mailConfigured}
+  const { results } = await db.prepare(
+    `SELECT * FROM events WHERE status IN ('open','closed') AND starts_at IS NOT NULL`
+  ).all()
+  // Archived and draft events never send reminders. Filtered in JS (not
+  // SQL) so this keeps working if the columns are missing: ev.archived
+  // is then undefined. reminder_hours is likewise read in JS: a missing
+  // column (before migration 0008) parses to the [24] default.
+  const upcoming = (results as any[]).filter((ev) => {
+    if ((ev as any).archived || (ev as any).draft) return false
+    const t = new Date(ev.starts_at).getTime()
+    if (isNaN(t) || t <= now) return false
+    return parseReminderHours((ev as any).reminder_hours).some((h) => t <= now + h * 60 * 60 * 1000)
+  })
+
+  let sent = 0
+  let failed = 0
+  const details: { event: string; sent: number; byKind: Record<string, number> }[] = []
+  for (const ev of upcoming) {
+    const startMs = new Date(ev.starts_at).getTime()
+    const rules = parseReminderHours((ev as any).reminder_hours)
+      .filter((h) => startMs <= now + h * 60 * 60 * 1000)
+    const { results: regs } = await db.prepare(
+      `SELECT * FROM registrations WHERE event_id = ? AND status = 'confirmed'`
+    ).bind(ev.id).all()
+    let n = 0
+    const byKind: Record<string, number> = {}
+    // Send in small concurrent batches (5 at a time) instead of one by one.
+    const jobs: { r: any; hours: number }[] = []
+    for (const r of regs as any[]) {
+      for (const h of rules) jobs.push({ r, hours: h })
+    }
+    for (let i = 0; i < jobs.length; i += 5) {
+      const chunk = jobs.slice(i, i + 5)
+      const outcomes = await Promise.allSettled(chunk.map(async ({ r, hours }) => {
+        const kind = reminderKind(hours)
+        // Claim this (registration, rule) first (atomic): only the run
+        // whose INSERT lands owns this reminder.
+        const claimed = await db.prepare(
+          `INSERT INTO event_reminders (registration_id, kind, sent_at)
+           SELECT ?, ?, ? WHERE NOT EXISTS
+           (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+        ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+        if (!claimed.meta?.changes) return 'skipped'
+        const timing = hours === 24
+          ? `將於 ${fmtHKT(ev.starts_at)} 舉行`
+          : `將於 ${fmtHKT(ev.starts_at)} 舉行，仲有約 ${hours} 小時就開始`
+        const ok = await sendMail({
+          to: String(r.email),
+          subject: `${ev.title}`,
+          html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，「${ev.title}」${timing}。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗請聯絡工作人員。</p>`
+        })
+        if (!ok) {
+          // Release the claim so a later run can retry.
+          await db.prepare(
+            `DELETE FROM event_reminders WHERE registration_id = ? AND kind = ?`
+          ).bind(r.id, kind).run()
+          return 'failed'
+        }
+        return 'sent'
+      }))
+      for (let j = 0; j < outcomes.length; j++) {
+        const o = outcomes[j]
+        if (o.status === 'fulfilled' && o.value === 'sent') {
+          sent++; n++
+          const k = reminderKind(chunk[j].hours)
+          byKind[k] = (byKind[k] || 0) + 1
+        } else if (o.status === 'fulfilled' && o.value === 'failed') failed++
+      }
+    }
+    details.push({ event: ev.title, sent: n, byKind })
+  }
+  await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒${failed ? `，${failed} 封失敗` : ''}`)
+  return { checkedEvents: upcoming.length, sent, failed, details, mailConfigured }
 })
