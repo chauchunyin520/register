@@ -1,4 +1,5 @@
 import { getDB, getKV, signToken, verifyToken } from '../../../utils/cloudflare'
+import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
 // NOTE: no `qrcode` import here — that package cannot run in the Workers
@@ -24,12 +25,13 @@ export default defineEventHandler(async (event) => {
   // would wrongly promote another waitlisted person without freeing a seat.
   if (reg.status === 'cancelled') return { cancelled: id, promoted: null, alreadyCancelled: true }
 
-  await db.prepare(`UPDATE registrations SET status = 'cancelled' WHERE id = ?`).bind(id).run()
+  // A cancelled registration carries no check-in time.
+  await db.prepare(`UPDATE registrations SET status = 'cancelled', checked_in_at = NULL WHERE id = ?`).bind(id).run()
 
   // Cancelling (and a promotion) changes the seats left, so drop the cached
   // event list — otherwise GET /api/events would keep showing the old seatsLeft for up to 60s.
   const kv = getKV(event)
-  if (kv) await kv.delete('cache:events:list')
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
 
   let promoted = null
   if (reg.status === 'confirmed' || reg.status === 'checked_in') {
@@ -40,28 +42,43 @@ export default defineEventHandler(async (event) => {
     const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
     const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft
     if (promotable) {
-      const next = await db.prepare(
-        `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
-      ).bind(reg.event_id).first()
-      if (next) {
-        await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(next.id).run()
+      // Two concurrent cancels can pick the same waitlisted person. The
+      // conditional UPDATE makes only one of them win; the loser retries
+      // with the next person in line (at most 3 attempts).
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const next = await db.prepare(
+          `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
+        ).bind(reg.event_id).first()
+        if (!next) break
+        const done = await db.prepare(
+          `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
+        ).bind(next.id).run()
+        if (!done.meta?.changes) continue // someone else took them; try the next one
         promoted = next.email
         // Tell the promoted person they now have a confirmed seat (best-effort).
         // Attach their QR code: a waitlisted person never got one by email, so
         // "show your original QR" would otherwise leave them with nothing to show.
+        let emailed = false
         try {
           const qrToken = await signToken(String(next.id), config.checkinSecret)
           let base64 = ''
           try {
             base64 = await qrToPngBase64(qrToken, 260)
           } catch { /* attachment unavailable; email still sends */ }
-          await sendMail({
+          emailed = await sendMail({
             to: String(next.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
             html: `<p>${next.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
             attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
         } catch { /* email failure must never fail the cancel */ }
+        if (!emailed && (config as any).resendApiKey && (config as any).mailFrom) {
+          // Only record real failures: when Resend is not configured at
+          // all, every send "fails" by design and the admin already knows.
+          await logAdmin(db, 'email_failed', 'registration', String(next.id),
+            `「${(ev as any)?.title || ''}」候補轉正電郵寄送失敗（${next.email}）`)
+        }
+        break
       }
     }
   }
