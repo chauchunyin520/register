@@ -21,18 +21,26 @@ export default defineEventHandler(async (event) => {
     const r = await db.prepare('SELECT * FROM admin_audit ORDER BY created_at DESC').all()
     adminAudit = r.results as any[]
   } catch { adminAuditMissing = true }
+  // Reminder sends (migration 0008) are backed up the same way.
+  let eventReminders: any[] = []
+  let eventRemindersMissing = false
+  try {
+    const r = await db.prepare('SELECT * FROM event_reminders ORDER BY sent_at ASC').all()
+    eventReminders = r.results as any[]
+  } catch { eventRemindersMissing = true }
   const now = new Date()
   const stamp = now.toISOString().slice(0, 10)
   setHeader(event, 'Content-Disposition', `attachment; filename="register-backup-${stamp}.json"`)
   return {
     exportedAt: now.toISOString(),
     site: 'register-25p',
-    counts: { events: events.length, registrations: registrations.length, adminAudit: adminAudit.length },
+    counts: { events: events.length, registrations: registrations.length, adminAudit: adminAudit.length, eventReminders: eventReminders.length },
     notes: adminAuditMissing
       ? '操作記錄表（admin_audit）未建立（migration 0005 未執行），備份無操作記錄。海報檔案本身唔喺備份入面，poster_key 喺 events 入面。'
       : '海報檔案本身唔喺備份入面，poster_key 喺 events 入面。',
     events,
     registrations,
-    adminAudit
+    adminAudit,
+    eventReminders
   }
 })
