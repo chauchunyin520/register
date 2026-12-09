@@ -33,18 +33,23 @@ export default defineEventHandler(async (event) => {
 
   let promoted = null
   if (reg.status === 'confirmed' || reg.status === 'checked_in') {
-    const next = await db.prepare(
-      `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
-    ).bind(reg.event_id).first()
-    if (next) {
-      await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(next.id).run()
-      promoted = next.email
-      // Tell the promoted person they now have a confirmed seat (best-effort).
-      // Attach their QR code: a waitlisted person never got one by email, so
-      // "show your original QR" would otherwise leave them with nothing to show.
-      try {
-        const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
-        if (ev) {
+    // Only promote when the event can still take check-ins. A cancelled,
+    // archived or draft event must not gain new confirmed registrations:
+    // their QR would be refused at check-in, and the promotion email
+    // would promise something that cannot happen.
+    const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
+    const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft
+    if (promotable) {
+      const next = await db.prepare(
+        `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
+      ).bind(reg.event_id).first()
+      if (next) {
+        await db.prepare(`UPDATE registrations SET status = 'confirmed' WHERE id = ?`).bind(next.id).run()
+        promoted = next.email
+        // Tell the promoted person they now have a confirmed seat (best-effort).
+        // Attach their QR code: a waitlisted person never got one by email, so
+        // "show your original QR" would otherwise leave them with nothing to show.
+        try {
           const qrToken = await signToken(String(next.id), config.checkinSecret)
           let base64 = ''
           try {
@@ -56,8 +61,8 @@ export default defineEventHandler(async (event) => {
             html: `<p>${next.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
             attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
-        }
-      } catch { /* email failure must never fail the cancel */ }
+        } catch { /* email failure must never fail the cancel */ }
+      }
     }
   }
   return { cancelled: id, promoted }
