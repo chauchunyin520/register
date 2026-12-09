@@ -1,4 +1,5 @@
 import { getDB, getKV, signToken } from '../../../utils/cloudflare'
+import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngDataUrl } from '../../../utils/qr-png'
 import { GROUPS, UNIT_CODES, GRADES } from '../../../../shared/registration-options'
@@ -117,11 +118,12 @@ export default defineEventHandler(async (event) => {
   // A registration changes the seats left, so drop the cached event list —
   // otherwise GET /api/events would keep showing the old seatsLeft for up to 60s.
   const kv = getKV(event)
-  if (kv) await kv.delete('cache:events:list')
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
 
   // Confirmation email (best-effort, never blocks the registration reply):
   // the QR code is attached as a PNG so the participant does not have to
   // screenshot the success page. Skipped silently when Resend is not set up.
+  let emailed = false
   try {
     // QR PNG rendered with the workerd-safe helper (see server/utils/qr-png.ts).
     // If it fails, the email still sends without the attachment — the
@@ -147,8 +149,14 @@ export default defineEventHandler(async (event) => {
       to: email, subject, html: bodyHtml,
       attachments: status === 'confirmed' && base64
         ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
-    })
+    }).then((ok) => { emailed = ok })
   } catch { /* email failure must never fail the registration */ }
+  if (!emailed && (config as any).resendApiKey && (config as any).mailFrom) {
+    // Record the failure in the audit log so the admin can see it and
+    // re-send from the registrations page — a silent failure otherwise
+    // leaves the participant with no QR email and nobody knowing.
+    await logAdmin(db, 'email_failed', 'registration', id, `「${ev.title}」確認電郵寄送失敗（${email}）`)
+  }
 
   return { id, event_id: eventId, email, status, qrToken, staff_name: staffName, group_name: groupName, unit_code: unitCode, grade }
 })
