@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const kv = getKV(event)
-  if (kv) await kv.delete('cache:events:list')
+  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
 
   return { eventId, poster_key: key, url: `/api/events/${eventId}/poster?k=${encodeURIComponent(key)}` }
 })
