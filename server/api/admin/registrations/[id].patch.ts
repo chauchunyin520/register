@@ -44,31 +44,66 @@ export default defineEventHandler(async (event) => {
   if (next === 'confirmed' && !occupiesSeat(reg.status as string)) {
     // Atomic seat claim: check the seat and take it in one conditional
     // UPDATE, or two admins promoting at once can overfill the event
-    // (both pass a count check, both update). If the event record is
-    // missing, fall back to the plain update below.
-    if (ev) {
-      const claimed = await db.prepare(
-        `UPDATE registrations SET status = 'confirmed', checked_in_at = ? WHERE id = ? AND status IN ('waitlisted','cancelled')
-         AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
-      ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
-      if (!claimed.meta?.changes) {
-        // Distinguish the two causes: no free seat, or the status changed
-        // under us (someone else confirmed, checked in or cancelled it).
-        const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(id).first()
-        if (current && occupiesSeat(String((current as any).status))) {
-          throw createError({ statusCode: 400, statusMessage: '此報名已經係已確認／已簽到' })
+    // (both pass a count check, both update).
+    //
+    // The claim must match the exact status we read. The old
+    // `status IN ('waitlisted','cancelled')` let a concurrent cancel be
+    // silently undone (a waitlisted row cancelled in the meantime would
+    // still be promoted), and a 0-row update could not tell "no seat"
+    // from "status changed". Waitlisted and cancelled promotions now
+    // take separate branches, each with its own exact match.
+    if (reg.status === 'waitlisted') {
+      if (ev) {
+        const claimed = await db.prepare(
+          `UPDATE registrations SET status = 'confirmed', checked_in_at = ? WHERE id = ? AND status = 'waitlisted'
+           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
+        ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
+        if (!claimed.meta?.changes) {
+          // Distinguish the two causes: no free seat, or the status
+          // changed under us (someone else confirmed, checked in or
+          // cancelled it).
+          const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(id).first()
+          if (!current || String((current as any).status) !== 'waitlisted') {
+            throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+          }
+          throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
         }
-        throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
+      } else {
+        // No event record: no capacity to check, but still make the
+        // update conditional on the status we read, or a concurrent
+        // change would be silently overwritten.
+        const done = await db.prepare(
+          `UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ? AND status = 'waitlisted'`
+        ).bind(next, nextCheckedInAt, id).run()
+        if (!done.meta?.changes) {
+          throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+        }
       }
     } else {
-      // No event record: no capacity to check, but still make the update
-      // conditional on the status we read, or a concurrent change would
-      // be silently overwritten.
-      const done = await db.prepare(
-        `UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ? AND status IN ('waitlisted','cancelled')`
-      ).bind(next, nextCheckedInAt, id).run()
-      if (!done.meta?.changes) {
-        throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+      // reg.status === 'cancelled': a manual restore to confirmed.
+      // Same capacity check as the waitlisted promotion, but a separate
+      // branch so a cancelled row can never be promoted through the
+      // waitlisted path. No confirmation email is sent here (the
+      // waitlisted→confirmed email below only runs for waitlisted rows).
+      if (ev) {
+        const claimed = await db.prepare(
+          `UPDATE registrations SET status = 'confirmed', checked_in_at = ? WHERE id = ? AND status = 'cancelled'
+           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
+        ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
+        if (!claimed.meta?.changes) {
+          const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(id).first()
+          if (!current || String((current as any).status) !== 'cancelled') {
+            throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+          }
+          throw createError({ statusCode: 400, statusMessage: '名額已滿，未能改為已確認' })
+        }
+      } else {
+        const done = await db.prepare(
+          `UPDATE registrations SET status = ?, checked_in_at = ? WHERE id = ? AND status = 'cancelled'`
+        ).bind(next, nextCheckedInAt, id).run()
+        if (!done.meta?.changes) {
+          throw createError({ statusCode: 409, statusMessage: '此報名狀態剛剛被更改，請重新整理再試' })
+        }
       }
     }
   } else {
