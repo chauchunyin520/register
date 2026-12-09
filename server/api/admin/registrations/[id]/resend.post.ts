@@ -18,6 +18,11 @@ export default defineEventHandler(async (event) => {
   }
   const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+  // Do not re-send a confirmation for an event that can no longer take
+  // check-ins — the QR in the email would be refused at the door.
+  if ((ev as any).status === 'cancelled' || (ev as any).archived || (ev as any).draft) {
+    throw createError({ statusCode: 400, statusMessage: '此活動已取消、已歸檔或係草稿，唔可以補發電郵' })
+  }
 
   const config = useRuntimeConfig(event)
   if (!(config as any).resendApiKey || !(config as any).mailFrom) {
