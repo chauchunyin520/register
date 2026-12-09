@@ -13,14 +13,26 @@ export default defineEventHandler(async (event) => {
   const { results: registrations } = await db.prepare(
     'SELECT * FROM registrations ORDER BY created_at ASC'
   ).all()
+  // The audit log is part of the backup too; if migration 0005 has not
+  // run yet the table is missing, so read it best-effort.
+  let adminAudit: any[] = []
+  let adminAuditMissing = false
+  try {
+    const r = await db.prepare('SELECT * FROM admin_audit ORDER BY created_at DESC').all()
+    adminAudit = r.results as any[]
+  } catch { adminAuditMissing = true }
   const now = new Date()
   const stamp = now.toISOString().slice(0, 10)
   setHeader(event, 'Content-Disposition', `attachment; filename="register-backup-${stamp}.json"`)
   return {
     exportedAt: now.toISOString(),
     site: 'register-25p',
-    counts: { events: events.length, registrations: registrations.length },
+    counts: { events: events.length, registrations: registrations.length, adminAudit: adminAudit.length },
+    notes: adminAuditMissing
+      ? '操作記錄表（admin_audit）未建立（migration 0005 未執行），備份無操作記錄。海報檔案本身唔喺備份入面，poster_key 喺 events 入面。'
+      : '海報檔案本身唔喺備份入面，poster_key 喺 events 入面。',
     events,
-    registrations
+    registrations,
+    adminAudit
   }
 })
