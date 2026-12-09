@@ -13,6 +13,7 @@ const labels: Record<string, string> = {
   event_draft: '草稿／發布',
   registration_status: '更改報名狀態',
   registration_resend: '補發確認電郵',
+  email_failed: '電郵發送失敗',
   reminders_send: '寄出活動前提醒'
 }
 function fmtTime(iso: string) {
