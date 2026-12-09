@@ -50,7 +50,14 @@ export default defineEventHandler(async (event) => {
     .bind(next, next === 'checked_in' ? checkedInAt : reg.checked_in_at, id).run()
 
   // A seat was freed: promote the earliest waitlisted (other than this row).
-  if (occupiesSeat(reg.status as string) && !occupiesSeat(next)) {
+  // Only when the event can still take check-ins — a cancelled, archived
+  // or draft event must not gain new confirmed registrations (their QR
+  // would be refused at check-in, and the promotion email would promise
+  // something that cannot happen). Manual status changes by the admin are
+  // deliberately not gated this way, so records can still be corrected
+  // by hand; only the automatic promotion is gated.
+  const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft
+  if (promotable && occupiesSeat(reg.status as string) && !occupiesSeat(next)) {
     const nextInLine = await db.prepare(
       `SELECT id FROM registrations WHERE event_id = ? AND status = 'waitlisted' AND id != ?
        ORDER BY created_at ASC LIMIT 1`
