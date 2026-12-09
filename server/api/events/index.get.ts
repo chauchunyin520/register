@@ -41,7 +41,10 @@ export default defineEventHandler(async (event) => {
         AND datetime(e.starts_at) > datetime('now')
       ORDER BY e.starts_at ASC
     `).all()
-    full = results.filter((e: any) => !e.draft).map((e: any) => ({ ...e, seatsLeft: Math.max(0, e.capacity - e.taken) }))
+    full = results.filter((e: any) => !e.draft).map((e: any) => {
+      const { reminder_hours, ...pub } = e as any
+      return { ...pub, seatsLeft: Math.max(0, e.capacity - e.taken) }
+    })
     if (kv) await kv.put(cacheKey, JSON.stringify(full), { expirationTtl: 60 })
   }
 
