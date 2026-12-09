@@ -1,4 +1,5 @@
 import { getDB, verifyToken, requireAdmin } from '../utils/cloudflare'
+import { hkDay } from '../utils/hk-date'
 
 // POST /api/checkin  header: x-admin-token  body: { token }
 // Verifies the QR token signature, then marks the registration checked_in.
@@ -42,7 +43,6 @@ export default defineEventHandler(async (event) => {
   // validate the format, so this should not happen.
   const startMs = (ev as any)?.starts_at ? new Date((ev as any).starts_at).getTime() : NaN
   if (!isNaN(startMs)) {
-    const hkDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
     if (hkDay(startMs) > hkDay(Date.now())) {
       throw createError({ statusCode: 400, statusMessage: '未到活動當日，唔可以簽到' })
     }
