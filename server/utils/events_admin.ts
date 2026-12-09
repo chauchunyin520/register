@@ -90,7 +90,12 @@ export const adminListEvents = async (event: any) => {
   if (archivedEnabled) {
     conds.push(isArchivedView ? 'e.archived = 1' : 'e.archived = 0')
   }
-  if (draftEnabled) {
+  // In the archived view, show archived events whatever their draft flag
+  // is: an event that is both archived and a draft must still appear
+  // somewhere, otherwise it vanishes from every view (the draft view
+  // requires archived = 0). The archived count already counts
+  // archived = 1, so this keeps the pill count and the list in agreement.
+  if (draftEnabled && !isArchivedView) {
     conds.push(isDraftView ? 'e.draft = 1' : 'e.draft = 0')
   }
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
