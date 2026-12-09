@@ -2,6 +2,7 @@ import { getDB, getKV, signToken, verifyToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
+import { hkDay } from '../../../utils/hk-date'
 // NOTE: no `qrcode` import here — that package cannot run in the Workers
 // runtime (its PNG path needs a DOM canvas; its pngjs dependency crashes
 // module evaluation). The QR PNG is rendered with the workerd-safe helper
@@ -26,7 +27,20 @@ export default defineEventHandler(async (event) => {
   if (reg.status === 'cancelled') return { cancelled: id, promoted: null, alreadyCancelled: true }
 
   // A cancelled registration carries no check-in time.
-  await db.prepare(`UPDATE registrations SET status = 'cancelled', checked_in_at = NULL WHERE id = ?`).bind(id).run()
+  // The UPDATE is conditional on the status not already being 'cancelled':
+  // two concurrent cancels must not both promote. If this update affects
+  // 0 rows, the other cancel (or an admin change) got there first —
+  // re-read and report the real state instead of promoting again.
+  const done = await db.prepare(
+    `UPDATE registrations SET status = 'cancelled', checked_in_at = NULL WHERE id = ? AND status != 'cancelled'`
+  ).bind(id).run()
+  if (!done.meta?.changes) {
+    const current = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(id).first()
+    if (current && (current as any).status === 'cancelled') {
+      return { cancelled: id, promoted: null, alreadyCancelled: true }
+    }
+    throw createError({ statusCode: 400, statusMessage: `此報名狀態為 ${(current as any)?.status || '未知'}，不能取消` })
+  }
 
   // Cancelling (and a promotion) changes the seats left, so drop the cached
   // event list — otherwise GET /api/events would keep showing the old seatsLeft for up to 60s.
@@ -40,7 +54,13 @@ export default defineEventHandler(async (event) => {
     // their QR would be refused at check-in, and the promotion email
     // would promise something that cannot happen.
     const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(reg.event_id).first()
-    const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft
+    // No promotion once the event day has passed: the promoted person would
+    // get a QR the check-in time window refuses, and the past event's
+    // confirmed count would be wrong. Same-day promotion is still useful
+    // (the check-in window allows the whole event day).
+    const startMs = (ev as any)?.starts_at ? new Date((ev as any).starts_at).getTime() : NaN
+    const dayNotPassed = isNaN(startMs) || hkDay(startMs) >= hkDay(Date.now())
+    const promotable = ev && (ev as any).status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft && dayNotPassed
     if (promotable) {
       // Two concurrent cancels can pick the same waitlisted person. The
       // conditional UPDATE makes only one of them win; the loser retries
