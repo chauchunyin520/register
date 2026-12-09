@@ -47,6 +47,9 @@ export default defineEventHandler(async (event) => {
   const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
   if ((ev as any).draft) throw createError({ statusCode: 400, statusMessage: '此活動係草稿，未開放報名' })
+  // An archived event takes no new registrations — same guard as check-in.
+  // Archive does not change the event status, so status alone cannot tell.
+  if ((ev as any).archived) throw createError({ statusCode: 400, statusMessage: '此活動已歸檔，唔可以報名' })
   if (ev.status !== 'open') throw createError({ statusCode: 400, statusMessage: '此活動已停止報名' })
   // An event that has already started never accepts registrations, whatever
   // closes_at says: old events duplicated before the close-time validation
