@@ -37,9 +37,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: '此活動係草稿，未開放報名，唔可以簽到' })
   }
 
+  // Store the check-in time as an ISO string in UTC, not SQLite
+  // datetime('now'): the naive 'YYYY-MM-DD HH:MM:SS' form has no timezone
+  // marker and used to display 8 hours early in Hong Kong.
   await db.prepare(
-    `UPDATE registrations SET status = 'checked_in', checked_in_at = datetime('now') WHERE id = ?`
-  ).bind(registrationId).run()
+    `UPDATE registrations SET status = 'checked_in', checked_in_at = ? WHERE id = ?`
+  ).bind(new Date().toISOString(), registrationId).run()
 
   // Re-read so the reply carries the real checked_in_at, not the pre-update row.
   const updated = await db.prepare('SELECT * FROM registrations WHERE id = ?').bind(registrationId).first()
