@@ -43,59 +43,99 @@ export default defineEventHandler(async (event) => {
   let failed = 0
   const details: { event: string; sent: number; byKind: Record<string, number> }[] = []
   for (const ev of upcoming) {
-    const startMs = new Date(ev.starts_at).getTime()
-    const rules = parseReminderHours((ev as any).reminder_hours)
-      .filter((h) => startMs <= now + h * 60 * 60 * 1000)
-    const { results: regs } = await db.prepare(
-      `SELECT * FROM registrations WHERE event_id = ? AND status = 'confirmed'`
-    ).bind(ev.id).all()
     let n = 0
     const byKind: Record<string, number> = {}
-    // Send in small concurrent batches (5 at a time) instead of one by one.
-    const jobs: { r: any; hours: number }[] = []
-    for (const r of regs as any[]) {
-      for (const h of rules) jobs.push({ r, hours: h })
-    }
-    for (let i = 0; i < jobs.length; i += 5) {
-      const chunk = jobs.slice(i, i + 5)
-      const outcomes = await Promise.allSettled(chunk.map(async ({ r, hours }) => {
-        const kind = reminderKind(hours)
-        // Claim this (registration, rule) first (atomic): only the run
-        // whose INSERT lands owns this reminder.
-        const claimed = await db.prepare(
-          `INSERT INTO event_reminders (registration_id, kind, sent_at)
-           SELECT ?, ?, ? WHERE NOT EXISTS
-           (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
-        ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
-        if (!claimed.meta?.changes) return 'skipped'
-        const timing = hours === 24
-          ? `將於 ${fmtHKT(ev.starts_at)} 舉行`
-          : `將於 ${fmtHKT(ev.starts_at)} 舉行，仲有約 ${hours} 小時就開始`
-        const ok = await sendMail({
-          to: String(r.email),
-          subject: `${ev.title}`,
-          html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，「${ev.title}」${timing}。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗請聯絡工作人員。</p>`
-        })
-        if (!ok) {
-          // Release the claim so a later run can retry.
-          await db.prepare(
-            `DELETE FROM event_reminders WHERE registration_id = ? AND kind = ?`
-          ).bind(r.id, kind).run()
-          return 'failed'
-        }
-        return 'sent'
-      }))
-      for (let j = 0; j < outcomes.length; j++) {
-        const o = outcomes[j]
-        if (o.status === 'fulfilled' && o.value === 'sent') {
-          sent++; n++
-          const k = reminderKind(chunk[j].hours)
-          byKind[k] = (byKind[k] || 0) + 1
-        } else if (o.status === 'fulfilled' && o.value === 'failed') failed++
+    let jobsTotal = 0
+    let jobsAccounted = 0
+    try {
+      const startMs = new Date(ev.starts_at).getTime()
+      const rules = parseReminderHours((ev as any).reminder_hours)
+        .filter((h) => startMs <= now + h * 60 * 60 * 1000)
+      const { results: regs } = await db.prepare(
+        `SELECT * FROM registrations WHERE event_id = ? AND status = 'confirmed'`
+      ).bind(ev.id).all()
+      // Send in small concurrent batches (5 at a time) instead of one by one.
+      const jobs: { r: any; hours: number }[] = []
+      for (const r of regs as any[]) {
+        for (const h of rules) jobs.push({ r, hours: h })
       }
+      jobsTotal = jobs.length
+      for (let i = 0; i < jobs.length; i += 5) {
+        const chunk = jobs.slice(i, i + 5)
+        const outcomes = await Promise.allSettled(chunk.map(async ({ r, hours }) => {
+          const kind = reminderKind(hours)
+          // Release this (registration, rule) claim. Best-effort and
+          // never throws, so a release failure cannot mask the outcome.
+          const release = async () => {
+            try {
+              await db.prepare(
+                `DELETE FROM event_reminders WHERE registration_id = ? AND kind = ?`
+              ).bind(r.id, kind).run()
+            } catch { /* release failure must not crash the handler */ }
+          }
+          try {
+            // Claim this (registration, rule) first (atomic): only the run
+            // whose INSERT lands owns this reminder.
+            const claimed = await db.prepare(
+              `INSERT INTO event_reminders (registration_id, kind, sent_at)
+               SELECT ?, ?, ? WHERE NOT EXISTS
+               (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+            ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+            if (!claimed.meta?.changes) return 'skipped'
+            const timing = hours === 24
+              ? `將於 ${fmtHKT(ev.starts_at)} 舉行`
+              : `將於 ${fmtHKT(ev.starts_at)} 舉行，仲有約 ${hours} 小時就開始`
+            const ok = await sendMail({
+              to: String(r.email),
+              subject: `${ev.title}`,
+              html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，「${ev.title}」${timing}。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗請聯絡工作人員。</p>`
+            })
+            if (!ok) {
+              // Release the claim so a later run can retry.
+              await release()
+              return 'failed'
+            }
+            return 'sent'
+          } catch {
+            // Any exception (claim, send, or release): release the claim
+            // if one was made so a later run can retry, and count this
+            // job as failed instead of stranding it as skipped forever.
+            await release()
+            return 'failed'
+          }
+        }))
+        for (let j = 0; j < outcomes.length; j++) {
+          const o = outcomes[j]
+          jobsAccounted++
+          if (o.status === 'fulfilled' && o.value === 'sent') {
+            sent++; n++
+            const k = reminderKind(chunk[j].hours)
+            byKind[k] = (byKind[k] || 0) + 1
+          } else if (o.status === 'fulfilled' && o.value === 'failed') {
+            failed++
+            if (mailConfigured) {
+              await logAdmin(db, 'email_failed', 'registration', String(chunk[j].r.id),
+                `「${ev.title}」提醒電郵寄送失敗（${chunk[j].r.email}）`)
+            }
+          } else if (o.status === 'rejected') {
+            failed++
+            if (mailConfigured) {
+              await logAdmin(db, 'email_failed', 'registration', String(chunk[j].r.id),
+                `「${ev.title}」提醒電郵寄送失敗（${chunk[j].r.email}）`)
+            }
+          }
+        }
+      }
+    } catch {
+      // One event failing (e.g. its registrations query) must not abort
+      // the whole run: count the jobs that never got an outcome as
+      // failed and move on to the next event.
+      failed += Math.max(0, jobsTotal - jobsAccounted)
     }
     details.push({ event: ev.title, sent: n, byKind })
   }
-  await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒${failed ? `，${failed} 封失敗` : ''}`)
+  try {
+    await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒${failed ? `，${failed} 封失敗` : ''}`)
+  } catch { /* logAdmin is best-effort; the summary must not fail the reply */ }
   return { checkedEvents: upcoming.length, sent, failed, details, mailConfigured }
 })
