@@ -107,10 +107,26 @@ export const adminListEvents = async (event: any) => {
   const filter = String(query.status || 'all')
   const isArchivedView = filter === 'archived'
   const isDraftView = filter === 'draft'
+  // 'upcoming': events that have not started yet — their start day in
+  // Hong Kong time is after today. Same day-granularity as the 已開始 /
+  // 已結束 badges on the rows, so the three views agree. Cancelled,
+  // archived and draft events are not happening, so they never appear
+  // here (archived / draft are excluded by the conds below, cancelled
+  // by the extra condition).
+  const isUpcomingView = filter === 'upcoming'
+  // Start of tomorrow in Hong Kong time, as a UTC instant: an event is
+  // upcoming exactly when starts_at >= this instant.
+  const nowHKT = new Date(Date.now() + 8 * 60 * 60 * 1000)
+  const tomorrowHKT = new Date(Date.UTC(nowHKT.getUTCFullYear(), nowHKT.getUTCMonth(), nowHKT.getUTCDate() + 1) - 8 * 60 * 60 * 1000).toISOString()
   const status = ['open', 'closed', 'cancelled'].includes(filter) ? filter : null
   const conds: string[] = []
   const args: any[] = []
   if (status) { conds.push('e.status = ?'); args.push(status) }
+  if (isUpcomingView) {
+    conds.push("e.status != 'cancelled'")
+    conds.push('datetime(e.starts_at) >= datetime(?)')
+    args.push(tomorrowHKT)
+  }
   if (archivedEnabled) {
     conds.push(isArchivedView ? 'e.archived = 1' : 'e.archived = 0')
   }
@@ -132,7 +148,7 @@ export const adminListEvents = async (event: any) => {
   const totalPages = Math.max(1, Math.ceil(total / limit))
   if (page > totalPages) page = totalPages
   const events = await listEvents(db, where, args, limit, (page - 1) * limit)
-  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0 }
+  const counts: Record<string, number> = { all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0, upcoming: 0 }
   const countWhere: string[] = []
   if (archivedEnabled) countWhere.push('archived = 0')
   if (draftEnabled) countWhere.push('draft = 0')
@@ -156,6 +172,17 @@ export const adminListEvents = async (event: any) => {
       `SELECT COUNT(*) AS n FROM events ${draftClause}`
     ).first()
     counts.draft = draftRow?.n ?? 0
+  }
+  // Upcoming count: same conditions as the 'upcoming' view — not
+  // cancelled, start day in the future (HKT), not archived, not draft.
+  {
+    const upConds = ["status != 'cancelled'", 'datetime(starts_at) >= datetime(?)']
+    if (archivedEnabled) upConds.push('archived = 0')
+    if (draftEnabled) upConds.push('draft = 0')
+    const upcomingRow: any = await db.prepare(
+      `SELECT COUNT(*) AS n FROM events WHERE ${upConds.join(' AND ')}`
+    ).bind(tomorrowHKT).first()
+    counts.upcoming = upcomingRow?.n ?? 0
   }
   return { events, total, page, limit, totalPages, counts, archivedEnabled, draftEnabled, reminderEnabled }
 }
