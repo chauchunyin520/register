@@ -1,13 +1,21 @@
 <script setup lang="ts">
 const { isAdmin, refreshAdmin } = useAdminState()
+const route = useRoute()
 const token = ref('')
 const { error, flashError } = useToast()
 const busy = ref(false)
 
+// Where to go after login: the page the staff member came from (e.g.
+// the door kiosk), if it is a safe same-site path; otherwise /admin.
+function afterLoginDest() {
+  const r = route.query.redirect
+  return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '/admin'
+}
+
 // Already logged in? The login page should go straight to the backend,
 // not ask for the token again (that made the session look "lost").
 onMounted(async () => {
-  if (await refreshAdmin()) await navigateTo('/admin')
+  if (await refreshAdmin()) await navigateTo(afterLoginDest())
 })
 
 async function login() {
@@ -15,7 +23,7 @@ async function login() {
   try {
     await $fetch('/api/admin/login', { method: 'POST', body: { token: token.value } })
     isAdmin.value = true
-    await navigateTo('/admin')
+    await navigateTo(afterLoginDest())
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '登入失敗，請再試一次')
   } finally {
