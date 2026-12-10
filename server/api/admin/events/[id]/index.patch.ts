@@ -28,14 +28,17 @@ export default defineEventHandler(async (event) => {
   if (!next.title) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以係空' })
 
   if (body?.startsAt !== undefined) {
-    if (isNaN(new Date(body.startsAt).getTime())) {
+    // new Date(null) is the 1970 epoch, not Invalid Date — a null / false
+    // / 0 startsAt would silently rewrite the start time to 1970. Require
+    // a non-empty string first, like the create endpoint does.
+    if (typeof body.startsAt !== 'string' || !body.startsAt.trim() || isNaN(new Date(body.startsAt).getTime())) {
       throw createError({ statusCode: 400, statusMessage: '活動開始時間格式唔正確' })
     }
     next.starts_at = new Date(body.startsAt).toISOString()
   }
   if (body?.closesAt !== undefined) {
     if (body.closesAt === '' || body.closesAt === null) next.closes_at = null
-    else if (isNaN(new Date(body.closesAt).getTime())) {
+    else if (typeof body.closesAt !== 'string' || !body.closesAt.trim() || isNaN(new Date(body.closesAt).getTime())) {
       throw createError({ statusCode: 400, statusMessage: '報名截止時間格式唔正確' })
     } else next.closes_at = new Date(body.closesAt).toISOString()
   }
