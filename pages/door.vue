@@ -17,6 +17,11 @@ const kind = ref<'ok' | 'warn' | 'err' | ''>('')
 const busy = ref(false)
 const lastResult = ref<any>(null)
 const scanning = ref(false)
+// 登入過期（session 8 小時）：401 就自動去登入頁，登入後會返嚟呢頁。
+function kickToLogin(e: any) {
+  const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+  if (status === 401) navigateTo('/login')
+}
 // 呢部機今節計數（只計呢個分頁，重新載入會歸零）。
 const sessionOk = ref(0)
 const sessionRepeat = ref(0)
@@ -79,10 +84,10 @@ async function loadCounts() {
           .sort((a: any, b: any) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')))
           .slice(0, 5)
         counts.value = { ...counts.value, [ev.id]: { checkedIn: ci.length, expected: ci.length + cf.length, waitlisted: wl.length, recent } }
-      } catch { /* 保留上次數字 */ }
+      } catch (e: any) { kickToLogin(e) /* 保留上次數字 */ }
     }
     countsUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
-  } catch { /* 保留上次數字 */ }
+  } catch (e: any) { kickToLogin(e) /* 保留上次數字 */ }
 }
 
 // ---- 防瞌睡（Wake Lock） ----
@@ -172,6 +177,7 @@ async function checkin(fromCamera = false) {
     kind.value = 'err'
     message.value = `❌ ${e?.data?.statusMessage || '簽到失敗'}`
     soundErr()
+    kickToLogin(e)
   } finally {
     busy.value = false
     // 鏡頭掃描成功／重複掃描：2.5 秒後自動重開鏡頭，等下一位即刻掃。
