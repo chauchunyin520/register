@@ -85,7 +85,7 @@ async function checkin() {
     <NuxtLink to="/admin" class="back-link">← 返回管理後台</NuxtLink>
     <section class="panel">
       <h1>工作人員簽到</h1>
-      <p class="meta">用手機鏡頭掃描參加者嘅 QR code，或者貼上 QR 內容即可簽到。</p>
+      <p class="meta">用手機鏡頭掃描參加者嘅 QR code，或者貼上 QR 內容即可簽到。門口專用精簡版：<NuxtLink to="/door">去門口簽到 →</NuxtLink></p>
 
       <div v-show="scanning" id="qr-reader" style="width:100%; border-radius:12px; overflow:hidden; margin-bottom:1rem;" />
       <button v-if="!scanning" class="btn block" style="margin-bottom:.75rem" @click="startScan">📷 開鏡頭掃描 QR code</button>
