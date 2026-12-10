@@ -1,7 +1,11 @@
 <script setup lang="ts">
-// 門口精簡版簽到頁：獨立全版、無 sidebar，大鏡頭、大字結果，專俾門口部機用。
-// 登入一次（admin session cookie）之後就一路用得；掃描成功會自動喺 2.5 秒後
-// 重開鏡頭，等下一位參加者即刻掃。簽到邏輯同 /admin/checkin 共用同一個 API。
+// 門口精簡版簽到頁：獨立全版、無 sidebar，專俾門口部機用。
+// 登入一次（admin session cookie）之後就一路用得。
+// - 開頁自動開鏡頭；掃完 2.5 秒自動重開，等下一位即刻掃
+// - 提示音：成功兩聲、重複一聲、失敗低鳴（WebAudio，唔使音檔）
+// - 今日活動即時人數（每 10 秒更新）＋最近簽到名單
+// - Wake Lock 防瞌睡、全螢幕按鈕
+// 簽到邏輯同 /admin/checkin 共用同一個 API。
 definePageMeta({ middleware: 'admin', layout: false })
 import { fmtDateTime, fmtDateTimeShort } from '../shared/dates'
 
@@ -19,6 +23,94 @@ const sessionRepeat = ref(0)
 let scanner: any = null
 let resumeTimer: any = null
 
+// ---- 提示音（WebAudio） ----
+const soundOn = ref(true)
+let audioCtx: any = null
+function beep(freq: number, dur = 0.15, delay = 0) {
+  if (!soundOn.value) return
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || (window as any).webkitAudioContext)()
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {})
+    const t = audioCtx.currentTime + delay
+    const o = audioCtx.createOscillator()
+    const g = audioCtx.createGain()
+    o.type = 'sine'
+    o.frequency.value = freq
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    o.connect(g)
+    g.connect(audioCtx.destination)
+    o.start(t)
+    o.stop(t + dur + 0.05)
+  } catch { /* 播唔到聲都唔影響簽到 */ }
+}
+const soundOk = () => { beep(880, 0.12); beep(1318.5, 0.18, 0.12) }
+const soundWarn = () => { beep(660, 0.2) }
+const soundErr = () => { beep(196, 0.3) }
+
+// ---- 今日活動即時人數 ----
+const todayEvents = ref<any[]>([])
+const counts = ref<Record<string, { checkedIn: number; expected: number; waitlisted: number; recent: any[] }>>({})
+const countsUpdated = ref('')
+let countsTimer: any = null
+
+// HKT 日期 YYYY-MM-DD
+function hkDateStr(ms: number) {
+  return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Hong_Kong' })
+}
+
+async function loadCounts() {
+  try {
+    const events: any[] = await $fetch('/api/admin/events')
+    const today = hkDateStr(Date.now())
+    const todays = (events || []).filter((e: any) => {
+      const t = new Date(e.starts_at).getTime()
+      return !isNaN(t) && hkDateStr(t) === today && !e.archived && !e.draft && e.status !== 'cancelled'
+    })
+    todayEvents.value = todays
+    for (const ev of todays) {
+      try {
+        const rows: any[] = await $fetch('/api/admin/registrations', { query: { eventId: ev.id } })
+        const ci = rows.filter((r: any) => r.status === 'checked_in')
+        const cf = rows.filter((r: any) => r.status === 'confirmed')
+        const wl = rows.filter((r: any) => r.status === 'waitlisted')
+        const recent = [...ci]
+          .sort((a: any, b: any) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')))
+          .slice(0, 5)
+        counts.value = { ...counts.value, [ev.id]: { checkedIn: ci.length, expected: ci.length + cf.length, waitlisted: wl.length, recent } }
+      } catch { /* 保留上次數字 */ }
+    }
+    countsUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
+  } catch { /* 保留上次數字 */ }
+}
+
+// ---- 防瞌睡（Wake Lock） ----
+let wakeSentinel: any = null
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeSentinel = await (navigator as any).wakeLock.request('screen')
+      wakeSentinel.addEventListener('release', () => { wakeSentinel = null })
+    }
+  } catch { /* 唔支援或被拒都唔影響簽到 */ }
+}
+function onVisibility() {
+  if (!document.hidden && !wakeSentinel) requestWakeLock()
+}
+
+// ---- 全螢幕 ----
+const isFullscreen = ref(false)
+const canFullscreen = ref(false)
+function onFsChange() { isFullscreen.value = !!document.fullscreenElement }
+function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) document.exitFullscreen()
+    else document.documentElement.requestFullscreen()
+  } catch { /* 唔支援就算 */ }
+}
+
+// ---- 掃描 ----
 async function stopScan() {
   if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null }
   if (scanner) {
@@ -48,7 +140,7 @@ async function startScan(clearMsg = true) {
   } catch {
     scanning.value = false
     kind.value = 'err'
-    message.value = '❌ 開唔到鏡頭，請檢查瀏覽器嘅鏡頭權限，或者改用貼上 QR 內容'
+    message.value = '❌ 開唔到鏡頭，請檢查瀏覽器嘅鏡頭權限，或者撳下面個掣再試'
   }
 }
 
@@ -66,16 +158,20 @@ async function checkin(fromCamera = false) {
       kind.value = 'warn'
       message.value = `⚠️ 之前已經簽到過`
       sessionRepeat.value++
+      soundWarn()
     } else {
       kind.value = 'ok'
       message.value = `✅ 簽到成功`
       sessionOk.value++
+      soundOk()
       token.value = ''
     }
+    loadCounts()
   } catch (e: any) {
     lastResult.value = null
     kind.value = 'err'
     message.value = `❌ ${e?.data?.statusMessage || '簽到失敗'}`
+    soundErr()
   } finally {
     busy.value = false
     // 鏡頭掃描成功／重複掃描：2.5 秒後自動重開鏡頭，等下一位即刻掃。
@@ -86,8 +182,31 @@ async function checkin(fromCamera = false) {
   }
 }
 
+onMounted(() => {
+  loadCounts()
+  countsTimer = setInterval(() => { if (!document.hidden) loadCounts() }, 10000)
+  requestWakeLock()
+  document.addEventListener('visibilitychange', onVisibility)
+  document.addEventListener('fullscreenchange', onFsChange)
+  canFullscreen.value = !!document.fullscreenEnabled
+  // 提示音要人手互動先播得（瀏覽器限制）：第一次撳任何地方就喚醒 AudioContext。
+  const unlock = () => {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || (window as any).webkitAudioContext)()
+      audioCtx.resume().catch(() => {})
+    } catch { /* ignore */ }
+  }
+  document.addEventListener('pointerdown', unlock, { once: true })
+  // 開頁自動開鏡頭；唔得（未授權／瀏覽器要人手撳）會顯示錯誤，大按鈕仍然喺度。
+  startScan(false)
+})
+
 onBeforeUnmount(() => {
   if (resumeTimer) clearTimeout(resumeTimer)
+  if (countsTimer) clearInterval(countsTimer)
+  document.removeEventListener('visibilitychange', onVisibility)
+  document.removeEventListener('fullscreenchange', onFsChange)
+  if (wakeSentinel) { try { wakeSentinel.release() } catch { /* ignore */ } }
   stopScan()
 })
 </script>
@@ -97,9 +216,36 @@ onBeforeUnmount(() => {
     <div class="door-inner">
       <div class="door-top">
         <h1>門口簽到</h1>
-        <NuxtLink to="/admin" class="door-back">← 返回管理後台</NuxtLink>
+        <div class="door-tools">
+          <button class="door-tool" @click="soundOn = !soundOn" :title="soundOn ? '撳一下靜音' : '撳一下開返提示音'">{{ soundOn ? '🔊 提示音' : '🔇 已靜音' }}</button>
+          <button v-if="canFullscreen" class="door-tool" @click="toggleFullscreen">{{ isFullscreen ? '⛶ 退出全螢幕' : '⛶ 全螢幕' }}</button>
+          <NuxtLink to="/admin" class="door-back">← 返回管理後台</NuxtLink>
+        </div>
       </div>
       <p class="door-count">呢部機今節已簽到 <strong>{{ sessionOk }}</strong> 人<span v-if="sessionRepeat"> · 重複掃描 {{ sessionRepeat }} 次</span></p>
+
+      <section v-if="todayEvents.length" class="door-today">
+        <h2>📅 今日活動 <span v-if="countsUpdated" class="meta">· {{ countsUpdated }} 更新</span></h2>
+        <div v-for="ev in todayEvents" :key="ev.id" class="door-event">
+          <p class="door-event-title">🎪 {{ ev.title }}</p>
+          <p class="meta">🕐 {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
+          <p v-if="counts[ev.id]" class="door-event-count">
+            ✅ 已簽到 <strong>{{ counts[ev.id].checkedIn }}</strong> / 應到 <strong>{{ counts[ev.id].expected }}</strong> 人
+            <span v-if="counts[ev.id].waitlisted"> · ⏳ 候補 {{ counts[ev.id].waitlisted }} 人</span>
+          </p>
+          <div v-if="counts[ev.id] && counts[ev.id].expected" class="seats" style="max-width:420px"><div class="bar" style="height:9px"><i :style="{ width: (counts[ev.id].checkedIn / counts[ev.id].expected * 100) + '%' }" /></div></div>
+          <div v-if="counts[ev.id] && counts[ev.id].recent.length" class="door-recent">
+            <p class="meta" style="margin:.6rem 0 .2rem">🆕 最近簽到</p>
+            <ul>
+              <li v-for="r in counts[ev.id].recent" :key="r.id">
+                <strong>{{ r.staff_name || r.email }}</strong>
+                <span class="meta"> · {{ fmtDateTimeShort(r.checked_in_at) }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+      <p v-else class="meta">今日無活動。</p>
 
       <div v-show="scanning" id="qr-reader" class="door-reader" />
       <button v-if="!scanning" class="btn block door-big-btn" @click="startScan()">📷 開鏡頭掃描 QR code</button>
@@ -150,9 +296,33 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .door-top h1 { font-size: 2rem; margin: 0; }
+.door-tools { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.door-tool {
+  font-size: .9rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, transparent);
+  color: var(--text);
+  cursor: pointer;
+}
 .door-back { font-size: .95rem; color: var(--muted); }
 .door-count { margin: .5rem 0 1.25rem; color: var(--muted); font-size: 1.05rem; }
 .door-count strong { color: var(--text); font-size: 1.4rem; }
+.door-today {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+.door-today h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.door-event { margin-top: .5rem; }
+.door-event-title { font-size: 1.15rem; font-weight: 700; margin: .1rem 0; }
+.door-event-count { font-size: 1.15rem; margin: .4rem 0; }
+.door-event-count strong { font-size: 1.4rem; }
+.door-recent ul { list-style: none; margin: 0; padding: 0; }
+.door-recent li { padding: .3rem 0; border-bottom: 1px dashed var(--border); }
+.door-recent li:last-child { border-bottom: none; }
 .door-reader { width: 100%; border-radius: 16px; overflow: hidden; margin-bottom: 1rem; }
 .door-big-btn { font-size: 1.25rem; padding: .9rem 1rem; margin-bottom: .75rem; }
 .door-field { font-size: 1.1rem; }
