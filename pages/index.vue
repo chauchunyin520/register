@@ -2,7 +2,7 @@
 import { fmtDateTime as fmtDate } from '../shared/dates'
 const page = ref(1)
 const limit = 10
-const { data } = await useFetch('/api/events', { query: { page, limit } })
+const { data, error, refresh } = await useFetch('/api/events', { query: { page, limit } })
 const events = computed(() => data.value?.events || [])
 const total = computed(() => data.value?.total || 0)
 const totalPages = computed(() => data.value?.totalPages || 1)
@@ -20,7 +20,13 @@ function pct(e: any) {
       <p>揀一個活動，填電郵就完成報名，唔使註冊帳號。</p>
     </section>
 
-    <div v-if="!events?.length" class="empty">
+    <div v-if="error" class="empty">
+      <span class="icon">⚠️</span>
+      載入活動失敗，請檢查網絡後再試。
+      <button type="button" class="btn secondary" style="margin-top:.75rem" @click="refresh()">再試一次</button>
+    </div>
+
+    <div v-else-if="!events?.length" class="empty">
       <span class="icon">📭</span>
       暫時未有開放報名的活動，請稍後再嚟睇下。
     </div>
