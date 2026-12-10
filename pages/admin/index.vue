@@ -44,6 +44,11 @@ async function logout() {
         <NuxtLink class="btn" to="/admin/checkin">去簽到</NuxtLink>
       </article>
       <article class="event-card">
+        <h2>🚪 門口簽到</h2>
+        <p class="desc">門口專用精簡版：大鏡頭、大字結果，掃完自動重開鏡頭等下一位，啱擺喺門口部機。</p>
+        <NuxtLink class="btn" to="/door">去門口簽到</NuxtLink>
+      </article>
+      <article class="event-card">
         <h2>🎪 活動管理</h2>
         <p class="desc">新增活動、改時間地點名額同狀態、上載海報，全部喺呢度處理。</p>
         <NuxtLink class="btn" to="/admin/events">管理活動</NuxtLink>
