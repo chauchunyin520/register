@@ -7,12 +7,12 @@ const statusFilter = ref('all')
 const page = ref(1)
 const total = ref(0)
 const totalPages = ref(1)
-const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0 })
+const counts = ref<Record<string, number>>({ all: 0, open: 0, closed: 0, cancelled: 0, archived: 0, draft: 0, upcoming: 0 })
 const archivedEnabled = ref(false)
 const draftEnabled = ref(false)
 const reminderEnabled = ref(false)
 const filterPills = computed(() => {
-  const base = [{ k: 'all', label: '全部' }, { k: 'open', label: '開放報名' }, { k: 'closed', label: '已截止' }, { k: 'cancelled', label: '已取消' }]
+  const base = [{ k: 'all', label: '全部' }, { k: 'upcoming', label: '未開始' }, { k: 'open', label: '開放報名' }, { k: 'closed', label: '已截止' }, { k: 'cancelled', label: '已取消' }]
   if (draftEnabled.value) base.push({ k: 'draft', label: '草稿' })
   if (archivedEnabled.value) base.push({ k: 'archived', label: '已歸檔' })
   return base
@@ -369,7 +369,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
         </form>
       </div>
-      <p v-if="!events.length" class="meta">{{ statusFilter === 'all' ? '暫時未有任何活動，㩒下面「展開」新增第一個啦。' : '呢個狀態暫時未有活動。' }}</p>
+      <p v-if="!events.length" class="meta">{{ statusFilter === 'all' ? '暫時未有任何活動，㩒下面「展開」新增第一個啦。' : statusFilter === 'upcoming' ? '暫時未有未開始嘅活動。' : '呢個狀態暫時未有活動。' }}</p>
       <nav v-if="totalPages > 1" style="display:flex;align-items:center;justify-content:center;gap:1rem;margin-top:1rem">
         <button type="button" class="btn secondary" :disabled="page <= 1" @click="goPage(page - 1)">← 上一頁</button>
         <span class="meta">第 {{ page }} 頁，共 {{ totalPages }} 頁（共 {{ total }} 個活動）</span>
