@@ -5,7 +5,14 @@ import { googleCalendarUrl } from '../../shared/calendar'
 import { fmtDateTime } from '../../shared/dates'
 
 const route = useRoute()
-const { data: ev } = await useFetch<any>(`/api/events/${route.params.id}`)
+const { data: ev, error: evError } = await useFetch<any>(`/api/events/${route.params.id}`)
+// A 404 means the event is not open for registration (the usual case).
+// Any other failure is a real load error and must not look like "not open".
+const loadFailed = computed(() => {
+  if (!evError.value) return false
+  const code = (evError.value as any)?.data?.statusCode ?? (evError.value as any)?.statusCode
+  return code !== 404
+})
 const showForm = ref(false)
 const calendarUrl = computed(() => ev.value
   ? googleCalendarUrl({ title: ev.value.title, startsAt: ev.value.starts_at, location: ev.value.location, description: ev.value.description || '' })
@@ -67,7 +74,12 @@ async function cancelRegistration() {
   <main class="container">
     <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
 
-    <section v-if="!ev" class="panel wide">
+    <section v-if="loadFailed" class="panel wide">
+      <h1>載入失敗</h1>
+      <p class="meta">活動資料載入失敗，請檢查網絡後再試。</p>
+      <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
+    </section>
+    <section v-else-if="!ev" class="panel wide">
       <h1>活動未開放報名</h1>
       <p class="meta">呢個活動暫時未開放報名，請稍後再嚟。</p>
       <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
