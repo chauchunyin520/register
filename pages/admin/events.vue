@@ -41,9 +41,13 @@ const busy = ref(false)
 const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
 const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
 
-// Calendar date (yyyy-MM-dd) of a datetime in Hong Kong time.
-function hkDate(d: string | number | Date) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d))
+// Calendar date (yyyy-MM-dd) of a datetime in Hong Kong time. Returns
+// null for an invalid date — an event with a corrupt starts_at must not
+// throw and break the whole list render; it just shows no day badge.
+function hkDate(d: string | number | Date): string | null {
+  const t = new Date(d)
+  if (isNaN(t.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
 }
 
 // Day status of an event, by its start day in HKT: on the event day it
@@ -52,6 +56,7 @@ function hkDate(d: string | number | Date) {
 function dayStatus(e: any): 'started' | 'ended' | null {
   if (e.status === 'cancelled' || e.archived || e.draft || !e.starts_at) return null
   const startDay = hkDate(e.starts_at)
+  if (!startDay) return null
   const today = hkDate(Date.now())
   if (startDay === today) return 'started'
   if (startDay < today) return 'ended'
@@ -173,13 +178,14 @@ async function create() {
       ? `✅ 已儲存草稿「${form.title}」，發布之後先會喺前台顯示`
       : `✅ 已新增活動「${form.title}」${createPosterFile.value && !posterFailed ? '（海報已上載）' : ''}`)
     if (posterFailed) flashError(`海報上載失敗：${posterFailed}，請喺編輯設定再上載`)
+    // Decide the filter before clearing the form: a new event whose
+    // effective close has already passed will be auto-closed on load.
+    const targetFilter = filterForNewEvent(form.startsAt, form.closesAt, Boolean(created.draft))
     showCreate.value = false
     form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''; form.draft = false; form.rem24 = true; form.rem4 = false
     createPosterFile.value = null
     if (createPosterInput.value) createPosterInput.value.value = ''
-    // A new event is open (or a draft, if saved as one), so switch to the
-    // matching filter to show it.
-    statusFilter.value = created.draft ? 'draft' : 'open'; page.value = 1
+    statusFilter.value = targetFilter; page.value = 1
     await load()
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '新增失敗')
@@ -230,6 +236,30 @@ function closeAfterStart(startsAt: string, closesAt: string): boolean {
 const createTimesInvalid = computed(() => closeAfterStart(form.startsAt, form.closesAt))
 const editTimesInvalid = computed(() => closeAfterStart(edit.startsAt, edit.closesAt))
 const dupTimesInvalid = computed(() => closeAfterStart(dup.startsAt, dup.closesAt))
+// Which filter a newly created / duplicated event will actually appear
+// under. A new event whose effective close (closesAt ?? startsAt) has
+// already passed is flipped to 'closed' by lazy auto-close on the next
+// list load, so switching to 'open' would show an empty list and look
+// like the create failed. Same instant comparison as the server rule.
+function filterForNewEvent(startsAt: string, closesAt: string, draft: boolean): string {
+  if (draft) return 'draft'
+  const effClose = toISO(closesAt) || toISO(startsAt)
+  if (effClose && new Date(effClose).getTime() <= Date.now()) return 'closed'
+  return 'open'
+}
+// Reopening a closed/cancelled event whose effective close has already
+// passed would be flipped straight back to closed by lazy auto-close,
+// so block it inline instead of a misleading success. Only when the
+// status is actually being changed to open — keeping an already-open
+// event open (e.g. editing its title) is not blocked.
+const editReopenInvalid = computed(() => {
+  if (edit.status !== 'open') return false
+  if (editingEvent.value?.status === 'open') return false
+  const effClose = toISO(edit.closesAt) || toISO(edit.startsAt)
+  if (!effClose) return false
+  const t = new Date(effClose).getTime()
+  return !isNaN(t) && t <= Date.now()
+})
 function startEdit(e: any) {
   editId.value = e.id
   edit.title = e.title; edit.description = e.description || ''
@@ -241,6 +271,12 @@ function startEdit(e: any) {
 async function saveEdit() {
   busy.value = true
   try {
+    // Backstop for the inline reopen check: a reopen whose effective
+    // close has passed would be flipped back to closed on the next load.
+    if (editReopenInvalid.value) {
+      flashError('報名截止時間已過，要延長截止時間或開始時間先可以重新開放報名')
+      return
+    }
     await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit, startsAt: toISO(edit.startsAt), closesAt: toISO(edit.closesAt), reminderHours: reminderEnabled.value ? toReminderHours(edit.rem24, edit.rem4) : undefined } })
     flashNotice('✅ 活動設定已儲存')
     editId.value = ''
@@ -267,9 +303,9 @@ async function confirmModal() {
       }
       const copy: any = await $fetch(`/api/admin/events/${e.id}/duplicate`, { method: 'POST', body: { title: dup.title.trim(), startsAt: toISO(dup.startsAt), closesAt: toISO(dup.closesAt) } })
       flashNotice(copy.draft ? `✅ 已複製活動「${copy.title}」，已儲存為草稿` : `✅ 已複製活動「${copy.title}」`)
-      // A copy is a draft (or open, before migration 0007), so switch to
-      // the matching filter to show it.
-      statusFilter.value = copy.draft ? 'draft' : 'open'; page.value = 1
+      // Same as create: a copy whose effective close has already passed
+      // will be auto-closed on load, so switch to the filter it lands in.
+      statusFilter.value = filterForNewEvent(dup.startsAt, dup.closesAt, Boolean(copy.draft)); page.value = 1
     } else if (type === 'archive') {
       await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived: true } })
       flashNotice(`✅ 已歸檔「${e.title}」`)
@@ -367,6 +403,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <option value="cancelled">已取消</option>
             </select>
           </label>
+          <p v-if="editReopenInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間已過，要延長截止時間或開始時間先可以重新開放報名</p>
           <label v-if="reminderEnabled" class="field">活動前提醒（開場前幾耐寄提醒信）
             <span style="display:flex;gap:1rem;align-items:center;margin-top:.4rem;font-weight:400">
               <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem24" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
@@ -380,7 +417,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           </label>
           <Transition name="toast"><p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
           <div style="display:flex;gap:.5rem">
-            <button type="submit" class="btn" :disabled="busy || editTimesInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
+            <button type="submit" class="btn" :disabled="busy || editTimesInvalid || editReopenInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
             <button type="button" class="btn secondary" @click="editId = ''">收起</button>
           </div>
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
