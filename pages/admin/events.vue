@@ -214,6 +214,22 @@ function toISO(v: string) {
   const d = new Date(v)
   return isNaN(d.getTime()) ? v : d.toISOString()
 }
+
+// Real-time time check: the registration close time must not be after
+// the event start time (same rule the server enforces). Both values are
+// HKT wall time from datetime-local inputs, so comparing the instants
+// via toISO is exact. Empty or unparsable values are not an error here —
+// the server reports those when the form is submitted.
+function closeAfterStart(startsAt: string, closesAt: string): boolean {
+  if (!startsAt || !closesAt) return false
+  const start = new Date(toISO(startsAt)).getTime()
+  const close = new Date(toISO(closesAt)).getTime()
+  if (isNaN(start) || isNaN(close)) return false
+  return close > start
+}
+const createTimesInvalid = computed(() => closeAfterStart(form.startsAt, form.closesAt))
+const editTimesInvalid = computed(() => closeAfterStart(edit.startsAt, edit.closesAt))
+const dupTimesInvalid = computed(() => closeAfterStart(dup.startsAt, dup.closesAt))
 function startEdit(e: any) {
   editId.value = e.id
   edit.title = e.title; edit.description = e.description || ''
@@ -343,6 +359,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <label class="field">地點<input v-model="edit.location" type="text" /></label>
           <label class="field">名額上限<input v-model.number="edit.capacity" type="number" min="1" required /></label>
           <label class="field">報名截止時間<input v-model="edit.closesAt" type="datetime-local" /></label>
+          <p v-if="editTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
           <label class="field">狀態
             <select v-model="edit.status" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
               <option value="open">開放報名</option>
@@ -363,7 +380,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           </label>
           <Transition name="toast"><p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
           <div style="display:flex;gap:.5rem">
-            <button type="submit" class="btn" :disabled="busy">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
+            <button type="submit" class="btn" :disabled="busy || editTimesInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
             <button type="button" class="btn secondary" @click="editId = ''">收起</button>
           </div>
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
@@ -388,6 +405,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
         <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+        <p v-if="createTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
         <label v-if="draftEnabled" class="field" style="display:flex;align-items:center;gap:.5rem"><input v-model="form.draft" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 儲存為草稿（唔即時開放報名，準備好之後撳「發布」）</label>
         <p v-else class="meta">草稿功能需要先執行 migration 0007（檔案喺 migrations/0007_draft.sql），執行之後呢度會多個「儲存為草稿」選項。</p>
         <label v-if="reminderEnabled" class="field">活動前提醒（開場前幾耐寄提醒信）
@@ -402,7 +420,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onCreatePoster" />
         </label>
         <p class="meta">新增嘅活動會即時喺前台開放報名。</p>
-        <button type="submit" class="btn block" :disabled="busy">{{ busy ? '處理緊…' : '新增活動' }}</button>
+        <button type="submit" class="btn block" :disabled="busy || createTimesInvalid">{{ busy ? '處理緊…' : '新增活動' }}</button>
       </form>
     </section>
     <Teleport to="body">
@@ -425,6 +443,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <label class="field">新活動名稱<input v-model="dup.title" type="text" required /></label>
               <label class="field">新活動開始時間<input v-model="dup.startsAt" type="datetime-local" required @change="onDupStartsChange" /></label>
               <label class="field">新活動報名截止時間<input v-model="dup.closesAt" type="datetime-local" @input="dupClosesEdited = true" /> <span style="font-weight:400;color:var(--muted)">（預設同開始時間一樣；留空 = 直到活動開始）</span></label>
+              <p v-if="dupTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
               <p v-if="draftEnabled" class="meta" style="margin:.2rem 0 0">複製出嚟嘅活動會先儲存為草稿，準備好之後撳「發布」先會喺前台顯示。</p>
               <p v-if="reminderEnabled" class="meta" style="margin:.2rem 0 0">複製出嚟嘅活動會沿用原本活動嘅提醒設定。</p>
             </template>
@@ -432,7 +451,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <button class="btn secondary" @click="modal = null">取消</button>
               <button v-if="modal.type === 'delete'" class="btn danger" @click="confirmModal">刪除</button>
               <button v-else-if="modal.type === 'archive'" class="btn" @click="confirmModal">歸檔</button>
-              <button v-else class="btn" @click="confirmModal">複製</button>
+              <button v-else class="btn" :disabled="dupTimesInvalid" @click="confirmModal">複製</button>
             </div>
           </template>
           <template v-else>
