@@ -29,7 +29,8 @@ export default defineEventHandler(async (event) => {
   let closesAt = src.closes_at as string | null
   let timesChanged = false
   if (body?.startsAt !== undefined && body.startsAt !== '') {
-    if (isNaN(new Date(body.startsAt).getTime())) {
+    // Same 1970 trap as PATCH: new Date(null) is valid. Require a string.
+    if (typeof body.startsAt !== 'string' || !body.startsAt.trim() || isNaN(new Date(body.startsAt).getTime())) {
       throw createError({ statusCode: 400, statusMessage: '活動開始時間格式唔正確' })
     }
     startsAt = new Date(body.startsAt).toISOString()
@@ -37,7 +38,7 @@ export default defineEventHandler(async (event) => {
   }
   if (body?.closesAt !== undefined) {
     if (body.closesAt === '' || body.closesAt === null) closesAt = null
-    else if (isNaN(new Date(body.closesAt).getTime())) {
+    else if (typeof body.closesAt !== 'string' || !body.closesAt.trim() || isNaN(new Date(body.closesAt).getTime())) {
       throw createError({ statusCode: 400, statusMessage: '報名截止時間格式唔正確' })
     } else closesAt = new Date(body.closesAt).toISOString()
     timesChanged = true
