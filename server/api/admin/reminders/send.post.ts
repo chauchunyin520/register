@@ -1,6 +1,7 @@
-import { getDB, requireAdmin } from '../../../utils/cloudflare'
-import { sendMail, fmtHKT } from '../../../utils/mail'
+import { getDB, requireAdmin, signToken } from '../../../utils/cloudflare'
+import { sendMail } from '../../../utils/mail'
 import { logAdmin } from '../../../utils/audit'
+import { buildReminderEmail } from '../../../utils/reminder-mail'
 import { parseReminderHours, reminderKind, hasEventRemindersTable } from '../../../utils/reminders'
 
 // POST /api/admin/reminders/send (admin only)
@@ -24,6 +25,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
   }
   const now = Date.now()
+  // Request origin for the cancel link in the reminder email — same
+  // pattern as the register endpoint, so it works on any deployment.
+  const origin = getRequestURL(event).origin
 
   const { results } = await db.prepare(
     `SELECT * FROM events WHERE status IN ('open','closed') AND starts_at IS NOT NULL`
@@ -82,13 +86,16 @@ export default defineEventHandler(async (event) => {
                (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
             ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
             if (!claimed.meta?.changes) return 'skipped'
-            const timing = hours === 24
-              ? `將於 ${fmtHKT(ev.starts_at)} 舉行`
-              : `將於 ${fmtHKT(ev.starts_at)} 舉行，仲有約 ${hours} 小時就開始`
+            // Sign the QR token (fail-closed when the secret is unset —
+            // same as registration) and build the reminder email with
+            // inline QR + attachment, calendar link and cancel link.
+            const qrToken = await signToken(String(r.id), (config as any).checkinSecret)
+            const mail = await buildReminderEmail({ ev, reg: r, qrToken, origin, hours })
             const ok = await sendMail({
               to: String(r.email),
-              subject: `${ev.title}`,
-              html: `<p>${r.staff_name || ''}，你好！</p><p>提提你，「${ev.title}」${timing}。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>記得帶埋你嘅 QR code 嚟簽到，唔見咗請聯絡工作人員。</p>`
+              subject: mail.subject,
+              html: mail.html,
+              attachments: mail.attachments
             })
             if (!ok) {
               // Release the claim so a later run can retry.
