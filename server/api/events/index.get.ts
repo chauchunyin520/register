@@ -13,10 +13,14 @@ export default defineEventHandler(async (event) => {
   const cacheKey = 'cache:events:list'
   let full: any[] | null = null
   if (kv) {
-    const cached = await kv.get(cacheKey)
-    if (cached) {
-      try { full = JSON.parse(cached) } catch { full = null }
-    }
+    // KV is only an accelerator: if it fails, fall through to D1
+    // instead of failing the whole listing.
+    try {
+      const cached = await kv.get(cacheKey)
+      if (cached) {
+        try { full = JSON.parse(cached) } catch { full = null }
+      }
+    } catch { full = null }
   }
   if (!full) {
     const db = getDB(event)
@@ -45,7 +49,9 @@ export default defineEventHandler(async (event) => {
       const { reminder_hours, ...pub } = e as any
       return { ...pub, seatsLeft: Math.max(0, e.capacity - e.taken) }
     })
-    if (kv) await kv.put(cacheKey, JSON.stringify(full), { expirationTtl: 60 })
+    if (kv) {
+      try { await kv.put(cacheKey, JSON.stringify(full), { expirationTtl: 60 }) } catch { /* caching is best-effort */ }
+    }
   }
 
   const total = full.length
