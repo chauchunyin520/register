@@ -472,19 +472,20 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
 .btn.danger:hover { background: #f02e24; }
 @keyframes modalFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modalPop { from { opacity: 0; transform: scale(.96) translateY(6px); } to { opacity: 1; transform: none; } }
-/* Logout modal: proper enter AND leave transition via <Transition
-   name="modal-fade">. The shared entrance animations above are switched
-   off for this modal (class "modal-transition") — a finished CSS
-   animation's fill would otherwise pin opacity at 1 and the fade-out
-   would never run. */
+/* Logout modal: scale-pop transition via <Transition name="modal-scale">.
+   The card scales from 90% to full size; the backdrop keeps a light
+   fade so the background does not snap. The shared entrance animations
+   above are switched off for this modal (class "modal-transition") — a
+   finished CSS animation's fill would otherwise pin opacity at 1 and
+   the fade-out would never run. */
 .modal-overlay.modal-transition, .modal-overlay.modal-transition .modal-card { animation: none; }
-.modal-fade-enter-active, .modal-fade-leave-active { transition: opacity .22s ease; }
-.modal-fade-enter-from, .modal-fade-leave-to { opacity: 0; }
-.modal-fade-enter-active .modal-card, .modal-fade-leave-active .modal-card { transition: transform .22s ease, opacity .22s ease; }
-.modal-fade-enter-from .modal-card, .modal-fade-leave-to .modal-card { transform: translateY(10px) scale(.97); opacity: 0; }
+.modal-scale-enter-active, .modal-scale-leave-active { transition: opacity .2s ease; }
+.modal-scale-enter-from, .modal-scale-leave-to { opacity: 0; }
+.modal-scale-enter-active .modal-card, .modal-scale-leave-active .modal-card { transition: transform .22s ease, opacity .2s ease; }
+.modal-scale-enter-from .modal-card, .modal-scale-leave-to .modal-card { transform: scale(.9); opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .modal-fade-enter-active, .modal-fade-leave-active,
-  .modal-fade-enter-active .modal-card, .modal-fade-leave-active .modal-card { transition: none; }
+  .modal-scale-enter-active, .modal-scale-leave-active,
+  .modal-scale-enter-active .modal-card, .modal-scale-leave-active .modal-card { transition: none; }
 }
 :root[data-theme="dark"] .modal-card { border-color: rgba(255, 255, 255, .12); }
 @media (prefers-color-scheme: dark) {
