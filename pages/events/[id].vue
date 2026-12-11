@@ -63,8 +63,10 @@ async function register() {
     if (result.value.status === 'confirmed' && result.value.qrToken) {
       qrDataUrl.value = await QRCode.toDataURL(result.value.qrToken, { width: 260 })
     }
-    // Success: close the modal; the result and QR show on the page itself.
-    closeModal()
+    // Non-duplicate success: close the modal; the result and QR show on
+    // the page itself. A duplicate stays in the modal, so its message is
+    // seen where the form was submitted instead of on the page behind.
+    if (!result.value.duplicate) closeModal()
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '報名失敗，請再試一次')
   } finally {
@@ -99,7 +101,7 @@ async function cancelRegistration() {
 
 <template>
   <main class="container">
-    <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
+    <NuxtLink to="/" class="btn secondary sm" style="margin-bottom:1rem">← 返回活動列表</NuxtLink>
 
     <section v-if="loadFailed" class="panel wide">
       <h1>載入失敗</h1>
@@ -131,16 +133,16 @@ async function cancelRegistration() {
       </div>
 
       <Teleport to="body">
-        <div v-if="showModal && !result" class="modal-overlay" @click.self="closeModal">
-          <div class="modal-card wide" role="dialog" aria-modal="true" aria-label="報名表格">
+        <div v-if="showModal && (!result || result.duplicate)" class="modal-overlay" @click.self="closeModal">
+          <div class="modal-card wide" role="dialog" aria-modal="true" :aria-label="result?.duplicate ? '已經報名' : '報名表格'">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem">
               <div>
-                <h2 style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名' }}</h2>
+                <h2 style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ result?.duplicate ? '已經報名' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名') }}</h2>
                 <p class="meta" style="margin:0">{{ ev?.title }}</p>
               </div>
               <button type="button" class="modal-close" @click="closeModal" aria-label="關閉">×</button>
             </div>
-            <form class="form-grid" style="margin-top:1rem" @submit.prevent="register">
+            <form v-if="!result" class="form-grid" style="margin-top:1rem" @submit.prevent="register">
               <label class="field">
                 同工姓名
                 <input ref="nameInput" v-model="staffName" type="text" required placeholder="請輸入姓名" autocomplete="name" />
@@ -175,7 +177,13 @@ async function cancelRegistration() {
               </button>
               <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
             </form>
-            <button type="button" class="btn secondary block" style="margin-top:.75rem" @click="closeModal">取消</button>
+            <template v-else-if="result.duplicate">
+              <p v-if="result.status === 'confirmed'" class="alert warn" style="margin-top:1rem">
+                你之前已用此電郵報名。請用第一次報名嗰陣收到嘅 QR code 簽到；搵唔到就聯絡工作人員。
+              </p>
+              <p v-else class="alert warn" style="margin-top:1rem">你之前已用此電郵報名，已經喺候補名單。</p>
+            </template>
+            <button type="button" class="btn secondary block" style="margin-top:.75rem" @click="closeModal">{{ result?.duplicate ? '關閉' : '取消' }}</button>
           </div>
         </div>
       </Teleport>
