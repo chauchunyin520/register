@@ -72,7 +72,7 @@ onMounted(() => { setTimeout(() => window.print(), 600) })
 </template>
 
 <style scoped>
-.print-wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem; background: #fff; }
+.print-wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem; background: #fff; color: #1d1d1f; }
 .roster { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 1rem; }
 .roster th, .roster td { border: 1px solid #bbb; padding: .45rem .6rem; text-align: left; }
 .roster th { background: #f2f2f2; }
