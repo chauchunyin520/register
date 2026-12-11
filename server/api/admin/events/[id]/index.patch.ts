@@ -38,6 +38,9 @@ export default defineEventHandler(async (event) => {
     status: ev.status
   }
   if (!next.title) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以係空' })
+  if (next.title.length > 200) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以超過 200 字' })
+  if (next.description && next.description.length > 5000) throw createError({ statusCode: 400, statusMessage: '活動簡介唔可以超過 5000 字' })
+  if (next.location && next.location.length > 200) throw createError({ statusCode: 400, statusMessage: '地點唔可以超過 200 字' })
 
   if (body?.startsAt !== undefined) {
     // new Date(null) is the 1970 epoch, not Invalid Date — a null / false
@@ -112,9 +115,22 @@ export default defineEventHandler(async (event) => {
   if (updatedAtEnabled) {
     setArgs.push(nowIso)
   }
-  await db.prepare(
-    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''}${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE id = ?`
-  ).bind(...setArgs, id).run()
+  // Close the TOCTOU gap: the updatedAt check above and this write are
+  // separate steps, so two admins submitting with the same stale
+  // updatedAt at the same instant would both pass the check and the
+  // later write would silently overwrite. The write itself is
+  // conditional on updated_at still being the value that was read, so
+  // the loser gets a 409 instead of a silent overwrite. Only when the
+  // caller actually sent a lock (updatedAt non-empty) — without it, the
+  // plain write applies, as before. Pre-0009 the lock is skipped
+  // entirely. `IS ?` matches both NULL and string old values.
+  const lockInPlay = updatedAtEnabled && typeof body?.updatedAt === 'string' && body.updatedAt.trim() !== ''
+  const upd = await db.prepare(
+    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''}${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE id = ?${lockInPlay ? ' AND updated_at IS ?' : ''}`
+  ).bind(...setArgs, id, ...(lockInPlay ? [(ev as any).updated_at ?? null] : [])).run()
+  if (lockInPlay && !upd?.meta?.changes) {
+    throw createError({ statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' })
+  }
   await logAdmin(db, 'event_update', 'event', id, next.title)
 
   // Fix 5 — reschedule resets reminder claims: claims were made against
