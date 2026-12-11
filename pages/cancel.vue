@@ -8,6 +8,10 @@ const route = useRoute()
 const id = computed(() => String(route.query.id || ''))
 const token = computed(() => String(route.query.token || ''))
 const eventTitle = computed(() => String(route.query.event || ''))
+// The email cancel link carries the event id (new links only), so a
+// cancelled visitor can go straight back to re-register for the same
+// event. Old links without it just show the back button as before.
+const eventId = computed(() => String(route.query.eventId || ''))
 const { error, flashError } = useToast()
 const confirming = ref(false)
 const busy = ref(false)
@@ -31,7 +35,7 @@ async function doCancel() {
 
 <template>
   <main class="container">
-    <NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink>
+    <NuxtLink to="/" class="btn secondary sm" style="margin-bottom:1rem">← 返回活動列表</NuxtLink>
     <section class="panel wide">
       <h1>取消報名</h1>
       <template v-if="!id || !token">
@@ -40,7 +44,10 @@ async function doCancel() {
       </template>
       <template v-else-if="done">
         <p class="alert ok">✅ 已經取消報名。如需再參加，可以用同一個電郵重新報名。</p>
-        <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
+        <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+          <NuxtLink v-if="eventId" :to="`/events/${eventId}`" class="btn block" style="flex:1">重新報名</NuxtLink>
+          <NuxtLink to="/" class="btn secondary block" :style="eventId ? 'flex:1' : ''">返回活動列表</NuxtLink>
+        </div>
       </template>
       <template v-else>
         <p v-if="eventTitle" class="meta">活動：{{ eventTitle }}</p>
@@ -56,7 +63,7 @@ async function doCancel() {
           </div>
         </template>
         <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
-        <p style="margin-top:1rem"><NuxtLink to="/" class="back-link">← 返回活動列表</NuxtLink></p>
+        <p style="margin-top:1rem"><NuxtLink to="/" class="btn secondary sm">← 返回活動列表</NuxtLink></p>
       </template>
     </section>
   </main>
