@@ -34,7 +34,8 @@ async function login() {
 
 <template>
   <main class="container">
-    <section class="panel">
+    <section class="panel login-panel">
+      <div class="login-brand"><span class="logo-mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z" /><path d="M13 5v2M13 11v2M13 17v2" /></svg></span>活動報名</div>
       <h1>工作人員登入</h1>
       <p class="meta">登入之後可以管理活動海報、做簽到同睇報名名單。登入狀態維持 8 小時。</p>
       <form @submit.prevent="login">
