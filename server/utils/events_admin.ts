@@ -214,9 +214,14 @@ export const adminCreateEvent = async (event: any) => {
   await requireAdmin(event)
   const body = await readBody(event)
   const title = String(body?.title || '').trim()
+  const description = String(body?.description || '').trim()
+  const location = String(body?.location || '').trim()
   const startsAt = String(body?.startsAt || '').trim()
   const capacity = Number(body?.capacity)
   if (!title) throw createError({ statusCode: 400, statusMessage: '請填活動名稱' })
+  if (title.length > 200) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以超過 200 字' })
+  if (description.length > 5000) throw createError({ statusCode: 400, statusMessage: '活動簡介唔可以超過 5000 字' })
+  if (location.length > 200) throw createError({ statusCode: 400, statusMessage: '地點唔可以超過 200 字' })
   if (!startsAt || isNaN(new Date(startsAt).getTime())) {
     throw createError({ statusCode: 400, statusMessage: '請填有效的活動開始時間' })
   }
@@ -228,7 +233,6 @@ export const adminCreateEvent = async (event: any) => {
     throw createError({ statusCode: 400, statusMessage: '報名截止時間格式唔正確' })
   }
   validateEventTimes(startsAt, closesAt)
-  const id = `evt-${crypto.randomUUID().slice(0, 8)}`
   const db = getDB(event)
   const wantDraft = body?.draft ? 1 : 0
   const draftEnabled = await hasDraftColumn(db)
@@ -247,17 +251,30 @@ export const adminCreateEvent = async (event: any) => {
     }
   }
   const cols = ['id', 'title', 'description', 'starts_at', 'location', 'capacity', 'closes_at', 'status']
-  const vals: any[] = [id, title, String(body?.description || '').trim() || null,
-    new Date(startsAt).toISOString(), String(body?.location || '').trim() || null,
+  const vals: any[] = [null, title, description || null,
+    new Date(startsAt).toISOString(), location || null,
     capacity, closesAt ? new Date(closesAt).toISOString() : null, 'open']
   if (draftEnabled) { cols.push('draft'); vals.push(wantDraft) }
   if (reminderEnabled && reminderHours !== null) { cols.push('reminder_hours'); vals.push(JSON.stringify(reminderHours)) }
   // Optimistic locking (migration 0009): stamp the new row so a later
   // PATCH can tell whether it changed. Skipped before the migration.
   if (await hasUpdatedAtColumn(db)) { cols.push('updated_at'); vals.push(new Date().toISOString()) }
-  await db.prepare(
-    `INSERT INTO events (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
-  ).bind(...vals).run()
+  // Full UUID: an 8-hex id is only 32 bits of entropy. Retry with a
+  // fresh id on a UNIQUE conflict instead of failing with a 500.
+  let id = ''
+  for (let attempt = 0; attempt < 3; attempt++) {
+    id = `evt-${crypto.randomUUID()}`
+    vals[0] = id
+    try {
+      await db.prepare(
+        `INSERT INTO events (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+      ).bind(...vals).run()
+      break
+    } catch (e: any) {
+      if (attempt < 2 && /UNIQUE|unique constraint/i.test(String(e?.message || e || ''))) continue
+      throw e
+    }
+  }
   // A new event changes the public list, so drop the cached list —
   // otherwise GET /api/events would keep showing the old list for up to 60s.
   const kv = getKV(event)
