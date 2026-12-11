@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f6f7f9;
   --surface: #ffffff;
   --text: #1a2233;
@@ -278,6 +279,7 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
    ============================================================ */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #1e1e1e; --surface: #2c2c2e; --text: #f5f5f7; --muted: #98989d;
     --border: rgba(255, 255, 255, .14); --brand: #0a84ff; --brand-dark: #409cff;
     --ok: #30d158; --ok-bg: rgba(48, 209, 88, .16);
@@ -297,7 +299,10 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
   :root:not([data-theme="light"]) .empty { border-color: rgba(255, 255, 255, .08); }
   :root:not([data-theme="light"]) input[type="email"],
   :root:not([data-theme="light"]) input[type="text"],
-  :root:not([data-theme="light"]) input[type="password"] {
+  :root:not([data-theme="light"]) input[type="password"],
+  :root:not([data-theme="light"]) input[type="search"],
+  :root:not([data-theme="light"]) input[type="number"],
+  :root:not([data-theme="light"]) input[type="datetime-local"] {
     background: #1c1c1e; border-color: rgba(255, 255, 255, .18); color: #f5f5f7;
   }
   :root:not([data-theme="light"]) select {
@@ -323,6 +328,7 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
   }
 }
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #1e1e1e; --surface: #2c2c2e; --text: #f5f5f7; --muted: #98989d;
   --border: rgba(255, 255, 255, .14); --brand: #0a84ff; --brand-dark: #409cff;
   --ok: #30d158; --ok-bg: rgba(48, 209, 88, .16);
@@ -334,7 +340,7 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
 :root[data-theme="dark"] .site-header { background: rgba(30, 30, 30, .72); border-bottom-color: rgba(255, 255, 255, .1); }
 :root[data-theme="dark"] .site-header nav a { color: #d1d1d6; }
 :root[data-theme="dark"] .event-card, :root[data-theme="dark"] .panel, :root[data-theme="dark"] .empty { border-color: rgba(255, 255, 255, .08); }
-:root[data-theme="dark"] input[type="email"], :root[data-theme="dark"] input[type="text"], :root[data-theme="dark"] input[type="password"] {
+:root[data-theme="dark"] input[type="email"], :root[data-theme="dark"] input[type="text"], :root[data-theme="dark"] input[type="password"], :root[data-theme="dark"] input[type="search"], :root[data-theme="dark"] input[type="number"], :root[data-theme="dark"] input[type="datetime-local"] {
   background: #1c1c1e; border-color: rgba(255, 255, 255, .18); color: #f5f5f7;
 }
 :root[data-theme="dark"] select { background-color: #2c2c2e !important; color: #f5f5f7 !important; border-color: rgba(255, 255, 255, .18) !important; }
