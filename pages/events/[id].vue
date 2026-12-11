@@ -60,6 +60,9 @@ const result = ref<any>(null)
 const { error, flashError } = useToast()
 const sending = ref(false)
 const qrDataUrl = ref('')
+// The raw QR token is hidden by default; it is only needed if the QR
+// image itself cannot be scanned, so it sits behind a toggle.
+const showToken = ref(false)
 
 async function register() {
   sending.value = true
@@ -67,6 +70,7 @@ async function register() {
     result.value = await $fetch(`/api/events/${route.params.id}/register`, {
       method: 'POST', body: { email: email.value, staffName: staffName.value, groupName: groupName.value, unitCode: unitCode.value, grade: grade.value }
     })
+    showToken.value = false
     // QR code is generated in the browser from the signed token only — no email inside.
     // A duplicate registration returns no token, so there is nothing to render.
     if (result.value.status === 'confirmed' && result.value.qrToken) {
@@ -217,7 +221,8 @@ async function cancelRegistration() {
 
         <div v-if="qrDataUrl" class="qr-box">
           <img :src="qrDataUrl" alt="簽到 QR code" />
-          <p class="token-text">{{ result.qrToken }}</p>
+          <p style="margin:.6rem 0 0"><button type="button" class="token-toggle" @click="showToken = !showToken">{{ showToken ? '收起代碼 ▲' : '手動簽到用代碼（㩒嚟睇）' }}</button></p>
+          <p v-if="showToken" class="token-text">{{ result.qrToken }}</p>
         </div>
         <div v-if="result && !result.duplicate && result.qrToken && !cancelled" style="margin-top:1rem">
           <template v-if="!cancelling">
