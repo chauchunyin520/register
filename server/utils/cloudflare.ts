@@ -59,16 +59,56 @@ export async function createSessionValue(secret: string): Promise<string> {
   // Fail closed: a session signed with an empty secret would be forgeable.
   if (!secret) throw createError({ statusCode: 500, statusMessage: 'NUXT_CHECKIN_SECRET is not configured' })
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS
-  const signed = await signToken(`admin:${exp}`, secret)
-  return signed.slice('admin:'.length) // "<exp>.<sig>"
+  // Random nonce: the signature alone is a pure function of the expiry,
+  // so two logins in the same second would otherwise get the identical
+  // session value — and revoking one would revoke the other. The nonce
+  // makes every login unique even within the same second.
+  const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)))
+  const signed = await signToken(`admin:${exp}:${nonce}`, secret)
+  return signed.slice('admin:'.length) // "<exp>:<nonce>.<sig>"
 }
 
-export async function verifySessionValue(value: string | undefined, secret: string): Promise<boolean> {
+export async function verifySessionValue(value: string | undefined, secret: string, kv?: any): Promise<boolean> {
   if (!value || !secret) return false
-  const exp = Number((value.split('.')[0] || ''))
+  const [head, sig] = value.split('.')
+  if (!head || !sig) return false
+  const exp = Number(head.split(':')[0] || '')
   if (!exp || exp < Math.floor(Date.now() / 1000)) return false
+  // verifyToken splits on '.', so the id is everything before it:
+  // "admin:<exp>" for old-format values, "admin:<exp>:<nonce>" for new
+  // ones. Old sessions (no nonce) keep verifying until they expire.
   const verified = await verifyToken(`admin:${value}`, secret)
-  return verified === `admin:${exp}`
+  if (verified !== `admin:${head}`) return false
+  // Revocation check (best-effort, fail open): a KV failure must not lock
+  // admins out, but a revoked hit fails closed.
+  if (kv) {
+    try {
+      if (await kv.get(`${REVOKED_SESSION_PREFIX}${sig}`)) return false
+    } catch { /* fail open on KV error */ }
+  }
+  return true
+}
+
+// --- Session revocation ------------------------------------------------------
+// Sessions are stateless HMAC values, so logout alone cannot invalidate a
+// cookie the browser already holds (or one copied before logout). On
+// logout, record the session signature in KV until the session would
+// have expired anyway; verifySessionValue rejects revoked sessions.
+const REVOKED_SESSION_PREFIX = 'revoked-session:'
+
+export async function revokeSessionValue(value: string | undefined, kv: any): Promise<void> {
+  if (!value || !kv) return
+  const parts = value.split('.')
+  if (parts.length !== 2) return
+  // Expiry is the first field of the head: "<exp>" (old format) or
+  // "<exp>:<nonce>" (new format).
+  const exp = Number(parts[0].split(':')[0] || '')
+  if (!exp) return
+  const ttl = exp - Math.floor(Date.now() / 1000)
+  if (ttl <= 0) return // already expired — nothing to revoke
+  try {
+    await kv.put(`${REVOKED_SESSION_PREFIX}${parts[1]}`, '1', { expirationTtl: ttl })
+  } catch { /* best-effort: revocation must never break logout */ }
 }
 
 export async function isAdmin(event: any): Promise<boolean> {
@@ -76,7 +116,7 @@ export async function isAdmin(event: any): Promise<boolean> {
   const token = getHeader(event, 'x-admin-token') || getHeader(event, 'authorization')?.replace('Bearer ', '')
   if (config.adminToken && token && token === config.adminToken) return true
   const cookie = getCookie(event, SESSION_COOKIE)
-  return verifySessionValue(cookie, config.checkinSecret)
+  return verifySessionValue(cookie, config.checkinSecret, getKV(event))
 }
 
 export async function requireAdmin(event: any) {
