@@ -1,5 +1,8 @@
 <script setup lang="ts">
-const { isAdmin, refreshAdmin } = useAdminState()
+// Already logged in? middleware/guest.ts redirects before the form
+// renders, so the login page never flashes for logged-in staff.
+definePageMeta({ middleware: 'guest' })
+const { isAdmin } = useAdminState()
 const route = useRoute()
 const token = ref('')
 const showToken = ref(false)
@@ -12,12 +15,6 @@ function afterLoginDest() {
   const r = route.query.redirect
   return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '/admin'
 }
-
-// Already logged in? The login page should go straight to the backend,
-// not ask for the token again (that made the session look "lost").
-onMounted(async () => {
-  if (await refreshAdmin()) await navigateTo(afterLoginDest())
-})
 
 async function login() {
   busy.value = true
