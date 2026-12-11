@@ -4,6 +4,7 @@ import { validateEventTimes, hasUpdatedAtColumn } from '../../../../utils/events
 import { normalizeReminderHours, hasReminderHoursColumn, hasEventRemindersTable } from '../../../../utils/reminders'
 import { sendMail, fmtHKT } from '../../../../utils/mail'
 import { qrToPngBase64 } from '../../../../utils/qr-png'
+import { escapeHtml } from '../../../../utils/escape-html'
 import { hkDay } from '../../../../utils/hk-date'
 
 // PATCH /api/admin/events/:id — update event settings.
@@ -165,10 +166,15 @@ export default defineEventHandler(async (event) => {
               `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
             ).bind(id).first()
             if (!nextInLine) break
+            // Atomic seat claim, same as the manual promotion: the
+            // UPDATE only lands while a seat is still free, so two
+            // concurrent capacity increases cannot promote more people
+            // than the new seats.
             const done = await db.prepare(
-              `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
-            ).bind(nextInLine.id).run()
-            if (!done.meta?.changes) continue // someone else took them; try the next one
+              `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'
+               AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
+            ).bind(nextInLine.id, id, next.capacity).run()
+            if (!done.meta?.changes) continue // someone else took them, or the seats filled up; try the next one
             claimed = nextInLine
             break
           }
@@ -187,7 +193,7 @@ export default defineEventHandler(async (event) => {
             emailed = await sendMail({
               to: String(claimed.email),
               subject: `【候補轉正】${next.title} — 你已有確認名額`,
-              html: `<p>${claimed.staff_name || ''}，你好！</p><p>「${next.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${next.location || ''}<br/>🕐 ${fmtHKT(next.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
+              html: `<p>${escapeHtml(claimed.staff_name)}，你好！</p><p>「${escapeHtml(next.title)}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${escapeHtml(next.location || '')}<br/>🕐 ${fmtHKT(next.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
               attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
             })
           } catch { /* email failure must never fail the PATCH */ }
