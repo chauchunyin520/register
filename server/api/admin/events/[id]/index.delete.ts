@@ -19,11 +19,27 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Delete the row first, then the poster: if a registration lands
+  // between the count check and the delete, the DELETE fails on the
+  // registrations foreign key — and the poster is still intact, instead
+  // of the old order (poster first) which left a dangling poster_key
+  // on a 500.
+  let deleted: any
+  try {
+    deleted = await db.prepare('DELETE FROM events WHERE id = ?').bind(id).run()
+  } catch (e: any) {
+    if (/FOREIGN KEY/i.test(String(e?.message || ''))) {
+      throw createError({ statusCode: 400, statusMessage: '已有報名，唔可以刪除' })
+    }
+    throw e
+  }
+  if (!(deleted as any).meta?.changes) {
+    throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+  }
   if (ev.poster_key) {
     const bucket = getBucket(event)
     if (bucket) { try { await bucket.delete(ev.poster_key) } catch { /* poster cleanup is best-effort */ } }
   }
-  await db.prepare('DELETE FROM events WHERE id = ?').bind(id).run()
   await logAdmin(db, 'event_delete', 'event', id, String(ev.title))
 
   const kv = getKV(event)
