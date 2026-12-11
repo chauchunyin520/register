@@ -39,38 +39,38 @@ async function logout() {
     </section>
     <section class="event-grid dash-grid">
       <article class="event-card">
-        <h2>📷 工作人員簽到</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg> 工作人員簽到</h2>
         <p class="desc">用手機鏡頭掃描參加者 QR code，或者貼上 QR 內容簽到。</p>
         <NuxtLink class="btn" to="/admin/checkin">去簽到</NuxtLink>
       </article>
       <article class="event-card">
-        <h2>🚪 門口簽到</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="3" width="18" height="18" rx="1" /><circle cx="14.5" cy="12" r="0.5" /></svg> 門口簽到</h2>
         <p class="desc">門口專用精簡版：大鏡頭、大字結果，掃完自動重開鏡頭等下一位，啱擺喺門口部機。</p>
         <NuxtLink class="btn" to="/door">去門口簽到</NuxtLink>
       </article>
       <article class="event-card">
-        <h2>🎪 活動管理</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3 2 21h20L12 3z" /><path d="M12 12v9" /></svg> 活動管理</h2>
         <p class="desc">新增活動、改時間地點名額同狀態、上載海報，全部喺呢度處理。</p>
         <NuxtLink class="btn" to="/admin/events">管理活動</NuxtLink>
       </article>
       <article class="event-card">
-        <h2>📡 即時簽到情況</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="2" /><path d="M7.5 7.5a6 6 0 0 0 0 9" /><path d="M16.5 7.5a6 6 0 0 1 0 9" /><path d="M4.5 4.5a10 10 0 0 0 0 15" /><path d="M19.5 4.5a10 10 0 0 1 0 15" /></svg> 即時簽到情況</h2>
         <p class="desc">活動進行期間，睇已簽到、未到同出席率，每 10 秒自動更新。</p>
         <NuxtLink class="btn" to="/admin/live">睇即時情況</NuxtLink>
       </article>
       <article class="event-card">
-        <h2>📋 報名名單</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 報名名單</h2>
         <p class="desc">睇每個活動嘅報名名單、簽到狀態，仲可以匯出 CSV。</p>
         <NuxtLink class="btn" to="/admin/registrations">睇名單</NuxtLink>
       </article>
       <article class="event-card">
-        <h2>✉️ 活動前提醒</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></svg> 活動前提醒</h2>
         <p class="desc">按每個活動設定嘅提醒時間（24 小時／4 小時前）寄提醒信俾已確認參加者，每種提醒每人最多寄一次。</p>
         <button class="btn" :disabled="sendingReminder" @click="sendReminders">{{ sendingReminder ? '寄送中…' : '寄出提醒' }}</button>
         <Transition name="toast"><p v-if="reminderResult" class="desc" style="margin-top:.5rem">{{ reminderResult }}</p></Transition>
       </article>
       <article class="event-card">
-        <h2>💾 資料備份</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg> 資料備份</h2>
         <p class="desc">一次過下載晒所有活動同報名紀錄（JSON，包括已歸檔同已取消），留底或者備份。</p>
         <a class="btn" href="/api/admin/backup" download>下載備份 JSON</a>
       </article>
