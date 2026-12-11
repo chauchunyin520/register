@@ -17,7 +17,7 @@ const filterPills = computed(() => {
   if (archivedEnabled.value) base.push({ k: 'archived', label: '已歸檔' })
   return base
 })
-const modal = ref<{ type: 'delete' | 'duplicate' | 'archive', event: any } | null>(null)
+const modal = ref<{ type: 'delete' | 'duplicate' | 'archive' | 'draft', event: any } | null>(null)
 // New values for the duplicate modal, pre-filled from the source event so
 // the admin can keep them or set new ones. The close time defaults to the
 // same as the start time, and follows the start time until the admin edits
@@ -168,6 +168,12 @@ async function setDraft(e: any, draft: boolean) {
   } catch (err: any) {
     flashError(err?.data?.statusMessage || (draft ? '設為草稿失敗' : '發布失敗'))
   } finally { busy.value = false }
+}
+// Publishing a draft is one-click (like unarchiving); hiding a public
+// event asks first, like archiving.
+function askDraft(e: any) {
+  if (e.draft) { setDraft(e, false); return }
+  modal.value = { type: 'draft', event: e }
 }
 await load()
 
@@ -376,6 +382,9 @@ async function confirmModal() {
     } else if (type === 'archive') {
       await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived: true } })
       flashNotice(`✅ 已歸檔「${e.title}」`)
+    } else if (type === 'draft') {
+      await $fetch(`/api/admin/events/${e.id}/draft`, { method: 'POST', body: { draft: true } })
+      flashNotice(`✅ 「${e.title}」已設為草稿`)
     } else {
       await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
       flashNotice(`✅ 已刪除活動「${e.title}」`)
@@ -388,7 +397,7 @@ async function confirmModal() {
     // inputs and retry instead of retyping them. Delete / archive have
     // no inputs, so those modals close as before.
     if (type !== 'duplicate') modal.value = null
-    flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : type === 'archive' ? '歸檔失敗' : '刪除失敗'))
+    flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : type === 'archive' ? '歸檔失敗' : type === 'draft' ? '設為草稿失敗' : '刪除失敗'))
   } finally { busy.value = false }
 }
 
@@ -453,7 +462,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             <button class="btn secondary sm" :disabled="busy" @click="startEdit(e)">編輯設定</button>
             <button class="btn secondary sm" :disabled="busy" @click="openDuplicate(e)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 複製活動</button>
             <button v-if="archivedEnabled" class="btn secondary sm" :disabled="busy" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
-            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy" @click="setDraft(e, !e.draft)"><span v-if="e.draft"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 11l18-5v12L3 13v-2z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></svg> 發布</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 設為草稿</span></button>
+            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy" @click="askDraft(e)"><span v-if="e.draft"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 11l18-5v12L3 13v-2z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></svg> 發布</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 設為草稿</span></button>
             <button class="btn secondary sm" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
@@ -534,13 +543,16 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <div v-if="modal" class="modal-overlay" @click.self="!busy && (modal = null)">
         <div class="modal-card" role="alertdialog" aria-modal="true">
           <template v-if="!busy">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : '複製活動？' }}</h2>
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : modal.type === 'draft' ? '設為草稿？' : '複製活動？' }}</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">
               <template v-if="modal.type === 'delete'">
                 確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
               </template>
               <template v-else-if="modal.type === 'archive'">
                 將「{{ modal.event.title }}」歸檔？歸檔之後，呢個活動唔會再喺前台同管理員下拉選單出現，但所有報名紀錄會保留，隨時可以取消歸檔。
+              </template>
+              <template v-else-if="modal.type === 'draft'">
+                將「{{ modal.event.title }}」設為草稿？設為草稿之後，呢個活動唔會再喺前台同管理員下拉選單出現，但所有報名紀錄會保留，隨時可以撳「發布」再開放報名。
               </template>
               <template v-else>
                 將「{{ modal.event.title }}」複製成一個新活動？設定、地點、名額同海報都會一齊複製，名稱同時間可以喺下面改。
@@ -558,11 +570,12 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <button class="btn secondary" @click="modal = null">取消</button>
               <button v-if="modal.type === 'delete'" class="btn danger" @click="confirmModal">刪除</button>
               <button v-else-if="modal.type === 'archive'" class="btn" @click="confirmModal">歸檔</button>
+              <button v-else-if="modal.type === 'draft'" class="btn" @click="confirmModal">設為草稿</button>
               <button v-else class="btn" :disabled="dupTimesInvalid" @click="confirmModal">複製</button>
             </div>
           </template>
           <template v-else>
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : modal.type === 'archive' ? '正在歸檔活動…' : '正在複製活動…' }}</h2>
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : modal.type === 'archive' ? '正在歸檔活動…' : modal.type === 'draft' ? '正在設為草稿…' : '正在複製活動…' }}</h2>
             <p class="meta" style="margin:.2rem 0 1rem">「{{ modal.event.title }}」，請稍候，唔好關閉視窗。</p>
             <div class="progress-track" role="progressbar" aria-label="處理中"><div class="progress-bar" /></div>
           </template>
