@@ -1,5 +1,6 @@
 import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
+import { hasUpdatedAtColumn } from '../../../../utils/events_admin'
 
 // POST /api/admin/events/:id/draft  body: { draft: boolean }
 // Publish / unpublish an event: draft events are hidden from the public
@@ -31,7 +32,15 @@ export default defineEventHandler(async (event) => {
     }
   }
   try {
-    await db.prepare(`UPDATE events SET draft = ?, status = ? WHERE id = ?`).bind(draft, newStatus, id).run()
+    // Optimistic locking (migration 0009): stamp the row so a later
+    // PATCH can tell it changed. Skipped before the migration runs.
+    const updatedAtEnabled = await hasUpdatedAtColumn(db)
+    const nowIso = new Date().toISOString()
+    await db.prepare(
+      updatedAtEnabled
+        ? `UPDATE events SET draft = ?, status = ?, updated_at = ? WHERE id = ?`
+        : `UPDATE events SET draft = ?, status = ? WHERE id = ?`
+    ).bind(...(updatedAtEnabled ? [draft, newStatus, nowIso, id] : [draft, newStatus, id])).run()
   } catch (e: any) {
     if (/no such column/i.test(String(e?.message || ''))) {
       throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0007（加入草稿功能）' })
