@@ -4,12 +4,59 @@ import { fmtDateTime, fmtDateTimeShort } from '../../shared/dates'
 
 // Live check-in board: polls the registrations API every 10 seconds.
 const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
+// The plain dropdown list hides archived and draft events, but the live
+// board should show them too (with their status), so fetch those views
+// as well and merge. Limit 50 is the server cap; archived/draft counts
+// are small.
+const { data: archivedEvents } = await useFetch<any>('/api/admin/events', { query: { status: 'archived', page: 1, limit: 50 } })
+const { data: draftEvents } = await useFetch<any>('/api/admin/events', { query: { status: 'draft', page: 1, limit: 50 } })
+const allEvents = computed(() => {
+  const map = new Map<string, any>()
+  for (const e of [...(adminEvents.value || []), ...(archivedEvents.value?.events || []), ...(draftEvents.value?.events || [])]) map.set(e.id, e)
+  return [...map.values()]
+})
 const liveEventId = ref('')
 const liveRows = ref<any[]>([])
 const liveUpdated = ref('')
 const liveTimer = ref<any>(null)
 
-const liveEvent = computed(() => (adminEvents.value || []).find((e: any) => e.id === liveEventId.value))
+const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
+const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
+
+// Calendar date (yyyy-MM-dd) of a datetime in Hong Kong time; null for
+// an invalid date so one corrupt starts_at never breaks the board.
+function hkDate(d: string | number | Date): string | null {
+  const t = new Date(d)
+  if (isNaN(t.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+}
+
+// Day status by the start day in HKT: future → 未開始, today → 已開始,
+// past → 已結束. Cancelled, archived and draft events never show one.
+function liveDayStatus(e: any): 'upcoming' | 'started' | 'ended' | null {
+  if (e.status === 'cancelled' || e.archived || e.draft || !e.starts_at) return null
+  const startDay = hkDate(e.starts_at)
+  if (!startDay) return null
+  const today = hkDate(Date.now())
+  if (startDay === today) return 'started'
+  if (startDay < today) return 'ended'
+  return 'upcoming'
+}
+
+// One-line status for the dropdown option: draft/archived first, then
+// the registration status plus the day status when there is one.
+function optionStatus(e: any): string {
+  if (e.draft) return '草稿'
+  if (e.archived) return '已歸檔'
+  const parts = [statusLabel[e.status] || e.status]
+  const day = liveDayStatus(e)
+  if (day === 'upcoming') parts.push('未開始')
+  else if (day === 'started') parts.push('已開始')
+  else if (day === 'ended') parts.push('已結束')
+  return parts.join(' · ')
+}
+
+const liveEvent = computed(() => (allEvents.value || []).find((e: any) => e.id === liveEventId.value))
 const checkedIn = computed(() => liveRows.value.filter(r => r.status === 'checked_in'))
 const pending = computed(() => liveRows.value.filter(r => r.status === 'confirmed'))
 const waitlisted = computed(() => liveRows.value.filter(r => r.status === 'waitlisted'))
@@ -29,7 +76,9 @@ async function loadLive() {
 
 watch(liveEventId, loadLive)
 onMounted(() => {
-  const open = (adminEvents.value || []).filter((e: any) => e.status === 'open')
+  // Auto-select the earliest event actually open for check-in: drafts
+  // and archived events also carry status 'open', so skip them here.
+  const open = (allEvents.value || []).filter((e: any) => e.status === 'open' && !e.archived && !e.draft)
     .sort((a: any, b: any) => String(a.starts_at).localeCompare(String(b.starts_at)))
   if (open.length) liveEventId.value = open[0].id
   liveTimer.value = setInterval(() => { if (!document.hidden) loadLive() }, 10000)
@@ -48,11 +97,11 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
         活動
         <select v-model="liveEventId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
           <option value="" disabled>請選擇活動</option>
-          <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}</option>
+          <option v-for="e in allEvents" :key="e.id" :value="e.id">{{ e.title }}（{{ optionStatus(e) }}）</option>
         </select>
       </label>
       <template v-if="liveEventId">
-        <p v-if="liveEvent" class="meta">🕐 {{ fmtDateTime(liveEvent.starts_at) }}<span v-if="liveEvent.location"> · 📍 {{ liveEvent.location }}</span></p>
+        <p v-if="liveEvent" class="meta"><span class="status-badge" :class="statusBadge[liveEvent.status] || ''">{{ statusLabel[liveEvent.status] || liveEvent.status }}</span><span v-if="liveEvent.archived" class="status-badge badge-archived" style="margin-left:.4rem">已歸檔</span><span v-if="liveEvent.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="liveDayStatus(liveEvent) === 'upcoming'" class="status-badge badge-upcoming" style="margin-left:.4rem">未開始</span><span v-else-if="liveDayStatus(liveEvent) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="liveDayStatus(liveEvent) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 🕐 {{ fmtDateTime(liveEvent.starts_at) }}<span v-if="liveEvent.location"> · 📍 {{ liveEvent.location }}</span></p>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.1rem;margin:.5rem 0">
           <span>✅ 已簽到 <strong>{{ checkedIn.length }}</strong></span>
           <span>🕐 未到 <strong>{{ pending.length }}</strong></span>
@@ -87,3 +136,30 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
     </section>
   </main>
 </template>
+
+<style scoped>
+.status-badge {
+  display: inline-block;
+  padding: .1rem .6rem;
+  border-radius: 999px;
+  font-size: .85rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+.badge-open { background: var(--ok-bg); color: var(--ok); }
+.badge-closed { background: var(--warn-bg); color: var(--warn); }
+.badge-cancelled { background: var(--err-bg); color: var(--err); }
+.badge-draft { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.badge-ended { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.badge-archived { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.badge-upcoming { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+/* Round "started" indicator: a green circular button with a pulsing ring. */
+.live-ind { display: inline-flex; align-items: center; gap: .35rem; color: var(--ok); font-weight: 700; vertical-align: middle; }
+.live-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: #22c55e; color: #fff; font-size: .7rem; line-height: 1; animation: live-pulse 1.6s infinite; }
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, .45); }
+  70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+}
+</style>
