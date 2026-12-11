@@ -5,7 +5,7 @@ import { googleCalendarUrl } from '../../shared/calendar'
 import { fmtDateTime } from '../../shared/dates'
 
 const route = useRoute()
-const { data: ev, error: evError } = await useFetch<any>(`/api/events/${route.params.id}`)
+const { data: ev, error: evError, refresh: refreshEv } = await useFetch<any>(`/api/events/${route.params.id}`)
 // A 404 means the event is not open for registration (the usual case).
 // Any other failure is a real load error and must not look like "not open".
 const loadFailed = computed(() => {
@@ -104,11 +104,23 @@ async function cancelRegistration() {
     cancelled.value = true
     cancelling.value = false
     qrDataUrl.value = ''
+    // The freed seat changes the seats bar and the register button label.
+    await refreshEv()
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '取消失敗，請再試一次')
   } finally {
     cancelBusy.value = false
   }
+}
+
+// After cancelling, the same person can register again with the same
+// email: clear the cancelled result and reopen the form with the
+// previously entered details still filled in.
+function reregister() {
+  result.value = null
+  cancelled.value = false
+  cancelling.value = false
+  openModal()
 }
 </script>
 
@@ -150,7 +162,8 @@ async function cancelRegistration() {
       </div>
 
       <Teleport to="body">
-        <div v-if="showModal && (!result || result.duplicate)" class="modal-overlay" @click.self="closeModal">
+        <Transition name="modal-scale">
+          <div v-if="showModal && (!result || result.duplicate)" class="modal-overlay modal-transition" @click.self="closeModal">
           <div class="modal-card wide" role="dialog" aria-modal="true" :aria-label="result?.duplicate ? '已經報名' : '報名表格'">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem">
               <div>
@@ -205,7 +218,8 @@ async function cancelRegistration() {
               <button type="button" class="btn secondary block" style="flex:1" @click="goToList">返回活動列表</button>
             </div>
           </div>
-        </div>
+          </div>
+        </Transition>
       </Teleport>
 
       <template v-if="result">
@@ -242,6 +256,9 @@ async function cancelRegistration() {
           </template>
         </div>
         <p v-if="cancelled" class="alert ok">✅ 已經取消報名。如需再參加，可以用同一個電郵重新報名。</p>
+        <div v-if="cancelled" style="margin-top:1rem">
+          <button type="button" class="btn block" @click="reregister">重新報名</button>
+        </div>
         <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
       </template>
     </section>
