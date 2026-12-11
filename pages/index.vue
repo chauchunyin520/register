@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { fmtDateTime as fmtDate } from '../shared/dates'
+import { fmtDateTime as fmtDate, hkDayMonth } from '../shared/dates'
 const page = ref(1)
 const limit = 10
 const { data, error, refresh } = await useFetch('/api/events', { query: { page, limit } })
 const events = computed(() => data.value?.events || [])
 const total = computed(() => data.value?.total || 0)
 const totalPages = computed(() => data.value?.totalPages || 1)
+// Calendar badge parts (HKT day + month) attached once per event, so the
+// template does not recompute them for every badge field.
+const eventsWithBadge = computed(() => events.value.map((e: any) => ({ ...e, badge: hkDayMonth(e.starts_at) })))
 
 function pct(e: any) {
   if (!e.capacity) return 0
@@ -21,6 +24,12 @@ function pct(e: any) {
       <p v-if="total > 0" class="meta" style="margin-top:.4rem">現正開放報名：{{ total }} 個活動</p>
     </section>
 
+    <section class="steps" aria-label="報名流程">
+      <div class="step"><span class="num">1</span><div><b>揀活動</b><span class="desc">揀一個想參加嘅活動</span></div></div>
+      <div class="step"><span class="num">2</span><div><b>填電郵</b><span class="desc">唔使註冊帳號，填電郵就完成報名</span></div></div>
+      <div class="step"><span class="num">3</span><div><b>出示 QR 簽到</b><span class="desc">報名成功會出 QR code，活動當日出示簽到</span></div></div>
+    </section>
+
     <div v-if="error" class="empty">
       <span class="icon">⚠️</span>
       載入活動失敗，請檢查網絡後再試。
@@ -33,8 +42,11 @@ function pct(e: any) {
     </div>
 
     <section v-else class="event-grid">
-      <article v-for="e in events" :key="e.id" class="event-card">
-        <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" class="poster" loading="lazy" />
+      <article v-for="e in eventsWithBadge" :key="e.id" class="event-card">
+        <div v-if="e.poster_key" class="poster-wrap">
+          <img :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" class="poster" loading="lazy" />
+          <div v-if="e.badge" class="date-badge"><b>{{ e.badge.day }}</b><span>{{ e.badge.month }}</span></div>
+        </div>
         <div class="card-main">
           <h2>{{ e.title }}</h2>
           <p class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDate(e.starts_at) }}</p>
