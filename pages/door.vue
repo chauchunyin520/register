@@ -22,6 +22,16 @@ function kickToLogin(e: any) {
   const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
   if (status === 401) navigateTo('/login')
 }
+// 登出要問一聲先，唔好一撳就出（同後台側欄一樣）。
+const showLogoutModal = ref(false)
+async function logout() {
+  await $fetch('/api/admin/logout', { method: 'POST' })
+  await navigateTo('/')
+}
+async function confirmLogout() {
+  showLogoutModal.value = false
+  await logout()
+}
 // 呢部機今節計數（只計呢個分頁，重新載入會歸零）。
 const sessionOk = ref(0)
 const sessionRepeat = ref(0)
@@ -176,6 +186,7 @@ async function checkin(fromCamera = false) {
     lastResult.value = null
     kind.value = 'err'
     message.value = `❌ ${e?.data?.statusMessage || '簽到失敗'}`
+    token.value = ''
     soundErr()
     kickToLogin(e)
   } finally {
@@ -226,6 +237,7 @@ onBeforeUnmount(() => {
           <button class="door-tool" @click="soundOn = !soundOn" :title="soundOn ? '撳一下靜音' : '撳一下開返提示音'"><span v-if="soundOn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /></svg> 提示音</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" /></svg> 已靜音</span></button>
           <button v-if="canFullscreen" class="door-tool" @click="toggleFullscreen"><span v-if="isFullscreen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg> 退出全螢幕</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg> 全螢幕</span></button>
           <NuxtLink to="/admin" class="door-back">← 返回管理後台</NuxtLink>
+          <button type="button" class="door-tool" @click="showLogoutModal = true">登出</button>
         </div>
       </div>
       <p class="door-count">呢部機今節已簽到 <strong>{{ sessionOk }}</strong> 人<span v-if="sessionRepeat"> · 重複掃描 {{ sessionRepeat }} 次</span></p>
@@ -283,6 +295,20 @@ onBeforeUnmount(() => {
         </table>
       </div>
     </div>
+    <Teleport to="body">
+      <Transition name="modal-scale">
+        <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
+          <div class="modal-card" role="alertdialog" aria-modal="true">
+            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+            <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+            <div style="display:flex;justify-content:flex-end;gap:.6rem">
+              <button class="btn secondary" @click="showLogoutModal = false">取消</button>
+              <button class="btn" @click="confirmLogout">登出</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </main>
 </template>
 
