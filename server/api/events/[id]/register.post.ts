@@ -27,6 +27,7 @@ export default defineEventHandler(async (event) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw createError({ statusCode: 400, statusMessage: '請輸入有效的電郵地址' })
   }
+  if (email.length > 254) throw createError({ statusCode: 400, statusMessage: '電郵地址唔可以超過 254 字' })
 
   // Staff profile fields: name is free text; the other three must be one of
   // the configured dropdown options (shared/registration-options.ts).
@@ -35,6 +36,7 @@ export default defineEventHandler(async (event) => {
   const unitCode = String(body?.unitCode || '')
   const grade = String(body?.grade || '')
   if (!staffName) throw createError({ statusCode: 400, statusMessage: '請填同工姓名' })
+  if (staffName.length > 100) throw createError({ statusCode: 400, statusMessage: '同工姓名唔可以超過 100 字' })
   if (!(GROUPS as readonly string[]).includes(groupName)) {
     throw createError({ statusCode: 400, statusMessage: '請選擇組別' })
   }
@@ -145,7 +147,7 @@ export default defineEventHandler(async (event) => {
     const calPara = calUrl ? `<p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p>` : ''
     // Self-service cancel link for the confirmation / waitlist email.
     // Built from the request origin so it works on any deployment.
-    const cancelUrl = `${getRequestURL(event).origin}/cancel?id=${id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}`
+    const cancelUrl = `${getRequestURL(event).origin}/cancel?id=${id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}&eventId=${encodeURIComponent(eventId)}`
     const subject = status === 'confirmed'
       ? `【報名成功】${ev.title} — 請保存 QR code 簽到`
       : `【已加入候補】${ev.title}`
