@@ -38,6 +38,16 @@ export async function hasDraftColumn(db: any) {
   return (row?.n ?? 0) > 0
 }
 
+// Optimistic-locking column (migration 0009). Pre-0009 databases have no
+// updated_at column; write paths check for it first and skip the lock
+// and the updated_at write when it is missing.
+export async function hasUpdatedAtColumn(db: any) {
+  const row: any = await db.prepare(
+    `SELECT count(*) AS n FROM pragma_table_info('events') WHERE name = 'updated_at'`
+  ).first()
+  return (row?.n ?? 0) > 0
+}
+
 async function listEvents(db: any, where = '', args: any[] = [], limit?: number, offset?: number) {
   let sql = `
     SELECT e.*,
@@ -49,7 +59,7 @@ async function listEvents(db: any, where = '', args: any[] = [], limit?: number,
         WHERE r.event_id = e.id) AS registrations
     FROM events e
     ${where}
-    ORDER BY e.starts_at DESC
+    ORDER BY e.starts_at DESC, e.id DESC
   `
   if (limit !== undefined) {
     sql += ' LIMIT ? OFFSET ?'
@@ -83,13 +93,21 @@ export const adminListEvents = async (event: any) => {
   // event on those databases).
   try {
     const draftEnabledForClose = await hasDraftColumn(db)
-    await db.prepare(
+    const updatedAtEnabled = await hasUpdatedAtColumn(db)
+    const nowIso = new Date().toISOString()
+    const res: any = await db.prepare(
       draftEnabledForClose
-        ? `UPDATE events SET status = 'closed' WHERE status = 'open' AND draft = 0
+        ? `UPDATE events SET status = 'closed'${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE status = 'open' AND draft = 0
            AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
-        : `UPDATE events SET status = 'closed' WHERE status = 'open'
+        : `UPDATE events SET status = 'closed'${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE status = 'open'
            AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
-    ).run()
+    ).bind(...(updatedAtEnabled ? [nowIso] : [])).run()
+    // The auto-close changed statuses, so the cached public list is
+    // stale: drop it, or the closed event keeps showing for up to 60s.
+    if (res?.meta?.changes) {
+      const kv = getKV(event)
+      if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+    }
   } catch { /* best-effort */ }
   const query = getQuery(event)
   const archivedEnabled = await hasArchivedColumn(db)
@@ -234,6 +252,9 @@ export const adminCreateEvent = async (event: any) => {
     capacity, closesAt ? new Date(closesAt).toISOString() : null, 'open']
   if (draftEnabled) { cols.push('draft'); vals.push(wantDraft) }
   if (reminderEnabled && reminderHours !== null) { cols.push('reminder_hours'); vals.push(JSON.stringify(reminderHours)) }
+  // Optimistic locking (migration 0009): stamp the new row so a later
+  // PATCH can tell whether it changed. Skipped before the migration.
+  if (await hasUpdatedAtColumn(db)) { cols.push('updated_at'); vals.push(new Date().toISOString()) }
   await db.prepare(
     `INSERT INTO events (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
   ).bind(...vals).run()
