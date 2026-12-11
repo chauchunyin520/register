@@ -3,6 +3,7 @@ import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { sendRegistrationEmail } from '../../../utils/registration-mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
+import { escapeHtml } from '../../../utils/escape-html'
 import { hkDay } from '../../../utils/hk-date'
 // NOTE: no `qrcode` import here — that package cannot run in the Workers
 // runtime (its PNG path needs a DOM canvas; its pngjs dependency crashes
@@ -162,7 +163,7 @@ export default defineEventHandler(async (event) => {
           emailed = await sendMail({
             to: String(promotedRow.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
-            html: `<p>${promotedRow.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
+            html: `<p>${escapeHtml(promotedRow.staff_name)}，你好！</p><p>「${escapeHtml(ev.title)}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${escapeHtml(ev.location || '')}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
             attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
           if (!emailed && (config as any).resendApiKey && (config as any).mailFrom) {
