@@ -7,6 +7,11 @@ export function googleCalendarUrl(opts: {
   description?: string | null
 }): string {
   const start = new Date(opts.startsAt)
+  // An invalid start time must not throw: a corrupt starts_at in old
+  // data would otherwise kill the whole confirmation email (the caller
+  // catches the email block and the participant gets nothing). No
+  // calendar link instead — callers omit it when this returns ''.
+  if (isNaN(start.getTime())) return ''
   const end = new Date(start.getTime() + 60 * 60 * 1000)
   const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
   const params = new URLSearchParams({
