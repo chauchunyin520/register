@@ -30,6 +30,13 @@ async function logout() {
   await navigateTo('/')
 }
 
+// Logout asks first, so a stray click never signs staff out mid-task.
+const showLogoutModal = ref(false)
+async function confirmLogout() {
+  showLogoutModal.value = false
+  await logout()
+}
+
 // Dashboard counts, loaded client-side after mount (same pattern as the
 // live board): upcoming events, and today's expected / checked-in totals.
 const dashCounts = ref<{ upcoming: number, todayExpected: number, todayCheckedIn: number } | null>(null)
@@ -116,7 +123,19 @@ onMounted(async () => {
         <a class="btn" href="/api/admin/backup" download>下載備份 JSON</a>
       </article>
     </section>
-    <p style="margin-top:1.5rem"><button class="btn secondary" @click="logout">登出</button></p>
+    <p style="margin-top:1.5rem"><button class="btn secondary" @click="showLogoutModal = true">登出</button></p>
+    <Teleport to="body">
+      <div v-if="showLogoutModal" class="modal-overlay" @click.self="showLogoutModal = false">
+        <div class="modal-card" role="alertdialog" aria-modal="true">
+          <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+          <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+          <div style="display:flex;justify-content:flex-end;gap:.6rem">
+            <button class="btn secondary" @click="showLogoutModal = false">取消</button>
+            <button class="btn" @click="confirmLogout">登出</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </main>
 </template>
 
