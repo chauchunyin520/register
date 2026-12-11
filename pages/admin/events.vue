@@ -437,7 +437,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
         <button v-for="f in filterPills" :key="f.k" type="button"
           @click="setFilter(f.k)"
-          :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
+          :style="`padding:.6rem 1rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
           {{ f.label }}（{{ counts[f.k] || 0 }}）
         </button>
       </div>
@@ -449,12 +449,12 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
             <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span><span v-if="reminderLabel(e)"> · {{ reminderLabel(e) }}</span></p>
           </div>
-          <div style="display:flex;gap:.5rem">
-            <button class="btn secondary" :disabled="busy" @click="startEdit(e)">編輯設定</button>
-            <button class="btn secondary" :disabled="busy" @click="openDuplicate(e)">📋 複製活動</button>
-            <button v-if="archivedEnabled" class="btn secondary" :disabled="busy" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
-            <button v-if="draftEnabled" class="btn secondary" :disabled="busy" @click="setDraft(e, !e.draft)">{{ e.draft ? '📣 發布' : '📝 設為草稿' }}</button>
-            <button class="btn secondary" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+            <button class="btn secondary sm" :disabled="busy" @click="startEdit(e)">編輯設定</button>
+            <button class="btn secondary sm" :disabled="busy" @click="openDuplicate(e)">📋 複製活動</button>
+            <button v-if="archivedEnabled" class="btn secondary sm" :disabled="busy" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
+            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy" @click="setDraft(e, !e.draft)">{{ e.draft ? '📣 發布' : '📝 設為草稿' }}</button>
+            <button class="btn secondary sm" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
 
