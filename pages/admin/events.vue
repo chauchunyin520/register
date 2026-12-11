@@ -446,7 +446,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
         <button v-for="f in filterPills" :key="f.k" type="button"
           @click="setFilter(f.k)"
-          :style="`padding:.6rem 1rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
+          :style="`padding:.6rem 1rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:var(--surface)'}`">
           {{ f.label }}（{{ counts[f.k] || 0 }}）
         </button>
       </div>
@@ -540,7 +540,8 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       </form>
     </section>
     <Teleport to="body">
-      <div v-if="modal" class="modal-overlay" @click.self="!busy && (modal = null)">
+      <Transition name="modal-scale">
+        <div v-if="modal" class="modal-overlay modal-transition" @click.self="!busy && (modal = null)">
         <div class="modal-card" role="alertdialog" aria-modal="true">
           <template v-if="!busy">
             <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : modal.type === 'draft' ? '設為草稿？' : '複製活動？' }}</h2>
@@ -580,7 +581,8 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             <div class="progress-track" role="progressbar" aria-label="處理中"><div class="progress-bar" /></div>
           </template>
         </div>
-      </div>
+        </div>
+      </Transition>
     </Teleport>
   </main>
 </template>
