@@ -49,7 +49,7 @@ function active(to: string) {
       <slot />
     </div>
     <Teleport to="body">
-      <Transition name="modal-fade">
+      <Transition name="modal-scale">
         <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
           <div class="modal-card" role="alertdialog" aria-modal="true">
             <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
