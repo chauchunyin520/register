@@ -55,9 +55,15 @@ export default defineEventHandler(async (event) => {
 
   let sent = 0
   let failed = 0
-  const details: { event: string; sent: number; byKind: Record<string, number> }[] = []
+  // One run processes at most this many (registration, rule) jobs: a
+  // very large event could otherwise hit the platform timeout. Jobs
+  // beyond the cap stay unclaimed and are retried on the next run.
+  const MAX_JOBS_PER_RUN = 200
+  let jobsStarted = 0
+  const details: { event: string; sent: number; byKind: Record<string, number>; failed: number }[] = []
   for (const ev of upcoming) {
     let n = 0
+    let eventFailed = 0
     const byKind: Record<string, number> = {}
     let jobsTotal = 0
     let jobsAccounted = 0
@@ -73,9 +79,14 @@ export default defineEventHandler(async (event) => {
       for (const r of regs as any[]) {
         for (const h of rules) jobs.push({ r, hours: h })
       }
-      jobsTotal = jobs.length
-      for (let i = 0; i < jobs.length; i += 5) {
-        const chunk = jobs.slice(i, i + 5)
+      // Per-run cap: only claim up to the remaining budget; the rest
+      // stays unclaimed and is retried on the next run.
+      const remaining = MAX_JOBS_PER_RUN - jobsStarted
+      const runnable = remaining > 0 ? jobs.slice(0, remaining) : []
+      jobsTotal = runnable.length
+      jobsStarted += runnable.length
+      for (let i = 0; i < runnable.length; i += 5) {
+        const chunk = runnable.slice(i, i + 5)
         const outcomes = await Promise.allSettled(chunk.map(async ({ r, hours }) => {
           const kind = reminderKind(hours)
           // Release this (registration, rule) claim. Best-effort and
@@ -87,15 +98,21 @@ export default defineEventHandler(async (event) => {
               ).bind(r.id, kind).run()
             } catch { /* release failure must not crash the handler */ }
           }
+          // Only release a claim this run actually owns. If the claim
+          // INSERT itself threw, this run never owned one — releasing
+          // would delete another parallel run's legitimate claim and
+          // the reminder would be sent twice.
+          let didClaim = false
           try {
             // Claim this (registration, rule) first (atomic): only the run
             // whose INSERT lands owns this reminder.
-            const claimed = await db.prepare(
+            const ins = await db.prepare(
               `INSERT INTO event_reminders (registration_id, kind, sent_at)
                SELECT ?, ?, ? WHERE NOT EXISTS
                (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
             ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
-            if (!claimed.meta?.changes) return 'skipped'
+            if (!ins.meta?.changes) return 'skipped'
+            didClaim = true
             // Sign the QR token (fail-closed when the secret is unset —
             // same as registration) and build the reminder email with
             // inline QR + attachment, calendar link and cancel link.
@@ -115,9 +132,10 @@ export default defineEventHandler(async (event) => {
             return 'sent'
           } catch {
             // Any exception (claim, send, or release): release the claim
-            // if one was made so a later run can retry, and count this
-            // job as failed instead of stranding it as skipped forever.
-            await release()
+            // only if this run made one, so a later run can retry, and
+            // count this job as failed instead of stranding it as
+            // skipped forever.
+            if (didClaim) await release()
             return 'failed'
           }
         }))
@@ -130,12 +148,14 @@ export default defineEventHandler(async (event) => {
             byKind[k] = (byKind[k] || 0) + 1
           } else if (o.status === 'fulfilled' && o.value === 'failed') {
             failed++
+            eventFailed++
             if (mailConfigured) {
               await logAdmin(db, 'email_failed', 'registration', String(chunk[j].r.id),
                 `「${ev.title}」提醒電郵寄送失敗（${chunk[j].r.email}）`)
             }
           } else if (o.status === 'rejected') {
             failed++
+            eventFailed++
             if (mailConfigured) {
               await logAdmin(db, 'email_failed', 'registration', String(chunk[j].r.id),
                 `「${ev.title}」提醒電郵寄送失敗（${chunk[j].r.email}）`)
@@ -146,10 +166,16 @@ export default defineEventHandler(async (event) => {
     } catch {
       // One event failing (e.g. its registrations query) must not abort
       // the whole run: count the jobs that never got an outcome as
-      // failed and move on to the next event.
-      failed += Math.max(0, jobsTotal - jobsAccounted)
+      // failed, and mark the event failed in details. When the failure
+      // hit before any job existed, the event itself counts as one
+      // failure so it shows up in the summary and audit instead of
+      // silently disappearing.
+      const unaccounted = Math.max(0, jobsTotal - jobsAccounted)
+      failed += unaccounted
+      eventFailed += unaccounted
+      if (eventFailed === 0) { eventFailed = 1; failed += 1 }
     }
-    details.push({ event: ev.title, sent: n, byKind })
+    details.push({ event: ev.title, sent: n, byKind, failed: eventFailed })
   }
   try {
     await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒${failed ? `，${failed} 封失敗` : ''}`)
