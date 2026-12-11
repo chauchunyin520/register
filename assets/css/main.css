@@ -228,6 +228,9 @@ a { color: var(--brand); }
   background: rgba(0, 0, 0, .05); border: 1px solid transparent; color: var(--text);
 }
 .btn.secondary:hover { background: rgba(0, 0, 0, .09); }
+/* Compact buttons for dense row actions (e.g. admin event rows):
+   ~37px tall instead of ~45px, so five actions fit without crowding. */
+.btn.sm { font-size: .92rem; padding: .42rem .95rem; }
 
 /* Inputs & selects: inset look, blue focus halo */
 input[type="email"], input[type="text"], input[type="password"] {
