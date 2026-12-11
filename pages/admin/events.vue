@@ -100,9 +100,29 @@ function toReminderHours(r24: boolean, r4: boolean): number[] {
   return hours
 }
 
+// Session expired (the admin cookie lasts 8 hours): send the admin back
+// to login, returning here after login — same 401 check as the door
+// kiosk page (pages/door.vue). Client-side only: during SSR load() runs
+// without the browser's cookies (see below), so a server-side 401 is
+// not proof the session is gone — the middleware already guards the page.
+function kickToLogin(e: any): boolean {
+  if (!import.meta.client) return false
+  const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+  if (status === 401) {
+    navigateTo('/login?redirect=/admin/events')
+    return true
+  }
+  return false
+}
+
 async function load() {
   try {
-    const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 } })
+    // On the server (first load / refresh), $fetch does not forward the
+    // browser's cookies by itself — pass the request cookie header
+    // explicitly, like middleware/admin.ts does, or every SSR hit would
+    // look logged-out and 401 (which kickToLogin must not act on).
+    const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
+    const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 }, headers })
     events.value = data.events
     total.value = data.total
     totalPages.value = data.totalPages
@@ -112,7 +132,9 @@ async function load() {
     reminderEnabled.value = data.reminderEnabled ?? false
     page.value = data.page
   } catch (e: any) {
-    flashError(e?.data?.statusMessage || '載入活動失敗')
+    // On 401 the session is gone: go to login instead of leaving a stale
+    // list on screen where every later action would fail with 401.
+    if (!kickToLogin(e)) flashError(e?.data?.statusMessage || '載入活動失敗')
   }
 }
 function setFilter(s: string) {
@@ -182,7 +204,7 @@ async function create() {
     // effective close has already passed will be auto-closed on load.
     const targetFilter = filterForNewEvent(form.startsAt, form.closesAt, Boolean(created.draft))
     showCreate.value = false
-    form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.closesAt = ''; form.draft = false; form.rem24 = true; form.rem4 = false
+    form.title = ''; form.description = ''; form.startsAt = ''; form.location = ''; form.capacity = 50; form.closesAt = ''; form.draft = false; form.rem24 = true; form.rem4 = false
     createPosterFile.value = null
     if (createPosterInput.value) createPosterInput.value.value = ''
     statusFilter.value = targetFilter; page.value = 1
@@ -194,7 +216,21 @@ async function create() {
 
 // --- edit panel ---
 const editId = ref('')
-const edit = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 0, closesAt: '', status: 'open', rem24: true, rem4: false })
+const edit = reactive({ title: '', description: '', startsAt: '', location: '', capacity: 0, closesAt: '', status: 'open', rem24: true, rem4: false, updatedAt: undefined as string | undefined })
+// Snapshot of the edit panel when an event is opened for editing.
+// saveEdit only sends fields that changed (so an event whose stored
+// close time is already past its start can still have its other settings
+// edited — the server only validates times that are actually being
+// changed), and startEdit uses it to warn before discarding unsaved
+// changes. updatedAt is NOT part of the snapshot: it is the
+// optimistic-lock token (L3) and is always sent when the loaded event
+// carried one, even if nothing else changed.
+const editSnapshot = ref<{ title: string, description: string, startsAt: string, location: string, capacity: number, closesAt: string, status: string, rem24: boolean, rem4: boolean } | null>(null)
+function editDirty(): boolean {
+  const snap = editSnapshot.value
+  if (!editId.value || !snap) return false
+  return edit.title !== snap.title || edit.description !== snap.description || edit.startsAt !== snap.startsAt || edit.location !== snap.location || edit.capacity !== snap.capacity || edit.closesAt !== snap.closesAt || edit.status !== snap.status || edit.rem24 !== snap.rem24 || edit.rem4 !== snap.rem4
+}
 // All event times are Hong Kong wall time (UTC+8), whatever the admin
 // browser's local timezone is: datetime-local inputs show the HKT wall
 // time and are read back as HKT, so the stored instant never shifts.
@@ -261,12 +297,18 @@ const editReopenInvalid = computed(() => {
   return !isNaN(t) && t <= Date.now()
 })
 function startEdit(e: any) {
+  // Switching to another event would silently discard unsaved changes —
+  // ask first. (Re-opening the same event re-populates from the list,
+  // which is harmless when nothing was changed.)
+  if (editId.value && editId.value !== e.id && editDirty() && !confirm('你有未儲存嘅改動，轉去編輯另一個活動會丟失，確定？')) return
   editId.value = e.id
   edit.title = e.title; edit.description = e.description || ''
   edit.startsAt = toLocalInput(e.starts_at); edit.location = e.location || ''
   edit.capacity = e.capacity; edit.closesAt = toLocalInput(e.closes_at); edit.status = e.status
+  edit.updatedAt = e.updated_at ?? undefined
   const hours = parseReminderHours(e.reminder_hours)
   edit.rem24 = hours.includes(24); edit.rem4 = hours.includes(4)
+  editSnapshot.value = { title: edit.title, description: edit.description, startsAt: edit.startsAt, location: edit.location, capacity: edit.capacity, closesAt: edit.closesAt, status: edit.status, rem24: edit.rem24, rem4: edit.rem4 }
 }
 async function saveEdit() {
   busy.value = true
@@ -277,7 +319,32 @@ async function saveEdit() {
       flashError('報名截止時間已過，要延長截止時間或開始時間先可以重新開放報名')
       return
     }
-    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body: { ...edit, startsAt: toISO(edit.startsAt), closesAt: toISO(edit.closesAt), reminderHours: reminderEnabled.value ? toReminderHours(edit.rem24, edit.rem4) : undefined } })
+    // Only send fields the admin actually changed. The server only
+    // validates times that are being changed, so an event whose stored
+    // close time is already past its start can still have its other
+    // settings edited. updatedAt is always sent when the loaded event
+    // carried one — it is the optimistic-lock token (L3), not an
+    // editable field, so it never counts as a change by itself.
+    const snap = editSnapshot.value
+    const body: Record<string, any> = {}
+    let changed = false
+    if (!snap || edit.title !== snap.title) { body.title = edit.title; changed = true }
+    if (!snap || edit.description !== snap.description) { body.description = edit.description; changed = true }
+    if (!snap || edit.startsAt !== snap.startsAt) { body.startsAt = toISO(edit.startsAt); changed = true }
+    if (!snap || edit.location !== snap.location) { body.location = edit.location; changed = true }
+    if (!snap || edit.capacity !== snap.capacity) { body.capacity = edit.capacity; changed = true }
+    if (!snap || edit.closesAt !== snap.closesAt) { body.closesAt = toISO(edit.closesAt); changed = true }
+    if (!snap || edit.status !== snap.status) { body.status = edit.status; changed = true }
+    if (!snap || edit.rem24 !== snap.rem24 || edit.rem4 !== snap.rem4) {
+      if (reminderEnabled.value) { body.reminderHours = toReminderHours(edit.rem24, edit.rem4); changed = true }
+    }
+    if (edit.updatedAt) body.updatedAt = edit.updatedAt
+    if (!changed) {
+      // Nothing changed — no need to call the API.
+      editId.value = ''
+      return
+    }
+    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body })
     flashNotice('✅ 活動設定已儲存')
     editId.value = ''
     await load()
@@ -317,7 +384,10 @@ async function confirmModal() {
     await load()
     modal.value = null
   } catch (err: any) {
-    modal.value = null
+    // A failed duplicate keeps the modal open so the admin can fix the
+    // inputs and retry instead of retyping them. Delete / archive have
+    // no inputs, so those modals close as before.
+    if (type !== 'duplicate') modal.value = null
     flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : type === 'archive' ? '歸檔失敗' : '刪除失敗'))
   } finally { busy.value = false }
 }
@@ -380,11 +450,11 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span><span v-if="reminderLabel(e)"> · {{ reminderLabel(e) }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem">
-            <button class="btn secondary" @click="startEdit(e)">編輯設定</button>
-            <button class="btn secondary" @click="openDuplicate(e)">📋 複製活動</button>
-            <button v-if="archivedEnabled" class="btn secondary" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
-            <button v-if="draftEnabled" class="btn secondary" @click="setDraft(e, !e.draft)">{{ e.draft ? '📣 發布' : '📝 設為草稿' }}</button>
-            <button class="btn secondary" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="(e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
+            <button class="btn secondary" :disabled="busy" @click="startEdit(e)">編輯設定</button>
+            <button class="btn secondary" :disabled="busy" @click="openDuplicate(e)">📋 複製活動</button>
+            <button v-if="archivedEnabled" class="btn secondary" :disabled="busy" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
+            <button v-if="draftEnabled" class="btn secondary" :disabled="busy" @click="setDraft(e, !e.draft)">{{ e.draft ? '📣 發布' : '📝 設為草稿' }}</button>
+            <button class="btn secondary" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
 
@@ -454,9 +524,9 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         </label>
         <p v-else class="meta">提醒個人化設定需要先執行 migration 0008（檔案喺 migrations/0008_reminder_settings.sql），執行之後呢度會多個提醒時間選項。</p>
         <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB，可留空）
-          <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onCreatePoster" />
+          <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="busy" @change="onCreatePoster" />
         </label>
-        <p class="meta">新增嘅活動會即時喺前台開放報名。</p>
+        <p class="meta">{{ form.draft ? '會儲存為草稿，發布之後先會喺前台顯示。' : '新增嘅活動會即時喺前台開放報名。' }}</p>
         <button type="submit" class="btn block" :disabled="busy || createTimesInvalid">{{ busy ? '處理緊…' : '新增活動' }}</button>
       </form>
     </section>
