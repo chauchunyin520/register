@@ -18,6 +18,7 @@ function pct(e: any) {
     <section class="hero">
       <h1>活動報名</h1>
       <p>揀一個活動，填電郵就完成報名，唔使註冊帳號。</p>
+      <p v-if="total > 0" class="meta" style="margin-top:.4rem">現正開放報名：{{ total }} 個活動</p>
     </section>
 
     <div v-if="error" class="empty">
@@ -36,8 +37,8 @@ function pct(e: any) {
         <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" class="poster" loading="lazy" />
         <div class="card-main">
           <h2>{{ e.title }}</h2>
-          <p class="meta">🕐 {{ fmtDate(e.starts_at) }}</p>
-          <p v-if="e.location" class="meta">📍 {{ e.location }}</p>
+          <p class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDate(e.starts_at) }}</p>
+          <p v-if="e.location" class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ e.location }}</p>
           <p v-if="e.description" class="desc">{{ e.description }}</p>
         </div>
         <div class="card-side">
