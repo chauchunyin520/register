@@ -1,6 +1,6 @@
 import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
-import { validateEventTimes, hasDraftColumn } from '../../../../utils/events_admin'
+import { validateEventTimes, hasDraftColumn, hasUpdatedAtColumn } from '../../../../utils/events_admin'
 import { hasReminderHoursColumn } from '../../../../utils/reminders'
 
 // POST /api/admin/events/:id/duplicate  (admin only)
@@ -52,6 +52,10 @@ export default defineEventHandler(async (event) => {
   // 0008); before that migration there is nothing to copy.
   const reminderEnabled = await hasReminderHoursColumn(db)
   const reminderHours = reminderEnabled ? ((src as any).reminder_hours || '[24]') : null
+  // Optimistic locking (migration 0009): stamp the new row so a later
+  // PATCH can tell whether it changed. Skipped before the migration.
+  const updatedAtEnabled = await hasUpdatedAtColumn(db)
+  const nowIso = new Date().toISOString()
 
   const newId = `evt-${crypto.randomUUID().slice(0, 8)}`
   let posterKey: string | null = null
@@ -72,12 +76,13 @@ export default defineEventHandler(async (event) => {
   }
 
   await db.prepare(
-    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''}${reminderEnabled ? ', reminder_hours' : ''})
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''}${reminderEnabled ? ', ?' : ''})`
+    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''}${reminderEnabled ? ', reminder_hours' : ''}${updatedAtEnabled ? ', updated_at' : ''})
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''}${reminderEnabled ? ', ?' : ''}${updatedAtEnabled ? ', ?' : ''})`
   ).bind(
     newId, newTitle, src.description || '', startsAt, closesAt,
     src.location || '', src.capacity, posterKey,
-    ...(reminderEnabled ? [reminderHours] : [])
+    ...(reminderEnabled ? [reminderHours] : []),
+    ...(updatedAtEnabled ? [nowIso] : [])
   ).run()
 
   const kv = getKV(event)
