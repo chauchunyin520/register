@@ -57,8 +57,13 @@ a:hover { text-decoration: underline; }
 .event-card:hover { transform: translateY(-2px); }
 .event-card h2 { margin: 0; font-size: 1.15rem; line-height: 1.35; }
 .event-card .poster { width: calc(100% + 2.5rem); margin: -1.25rem -1.25rem .25rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius) var(--radius) 0 0; display: block; }
-.panel .poster-banner { width: 100%; height: 240px; object-fit: cover; object-position: center; border-radius: 10px; margin-bottom: 1rem; display: block; }
+/* Detail-page poster: blurred backdrop + full poster, so any poster
+   shape displays without its top or bottom being cropped away. */
+.poster-banner-wrap { position: relative; overflow: hidden; border-radius: 14px; margin-bottom: 1rem; background: rgba(0, 0, 0, .05); }
+.poster-banner-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(28px) brightness(.92); transform: scale(1.15); }
+.panel .poster-banner { width: 100%; height: 240px; object-fit: contain; display: block; }
 .event-card .meta { color: var(--muted); font-size: .92rem; margin: 0; }
+.meta svg { vertical-align: -2px; }
 .event-card .desc { color: var(--muted); font-size: .95rem; margin: 0; flex: 1; }
 
 .seats { font-size: .9rem; }
@@ -186,9 +191,9 @@ a { color: var(--brand); }
 .logo { font-weight: 700; letter-spacing: -.02em; }
 /* Traffic-light dots in place of the single brand dot */
 .logo .dot {
-  width: 12px; height: 12px; border-radius: 50%;
-  background: #ff5f57; margin-right: 42px; flex: none;
-  box-shadow: 18px 0 0 #febc2e, 36px 0 0 #28c840;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #ff5f57; margin-right: 34px; flex: none;
+  box-shadow: 15px 0 0 #febc2e, 30px 0 0 #28c840;
 }
 .site-header nav a { color: #424245; font-size: .9rem; }
 .site-header nav a:hover { color: var(--brand); text-decoration: none; }
@@ -241,6 +246,10 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
 
 .seats .bar { height: 7px; background: rgba(0, 0, 0, .08); }
 .seats .bar i { background: linear-gradient(90deg, #0071e3, #42a5f5); }
+/* The bar follows the seat state, so a full or nearly-full event reads
+   at a glance instead of showing a blue bar next to red text. */
+.seats.low .bar i { background: var(--warn); }
+.seats.full .bar i { background: var(--err); }
 
 .qr-box img { border-radius: 16px; border: 1px solid rgba(0, 0, 0, .06); box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .18); }
 .token-text { background: rgba(0, 0, 0, .04); border-radius: 10px; }
