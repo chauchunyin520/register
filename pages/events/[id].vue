@@ -221,6 +221,7 @@ async function cancelRegistration() {
 
         <div v-if="qrDataUrl" class="qr-box">
           <img :src="qrDataUrl" alt="簽到 QR code" />
+          <p style="margin:.6rem 0 0"><a :href="qrDataUrl" download="checkin-qr.png" class="btn secondary sm">下載 QR code</a></p>
           <p style="margin:.6rem 0 0"><button type="button" class="token-toggle" @click="showToken = !showToken">{{ showToken ? '收起代碼 ▲' : '手動簽到用代碼（㩒嚟睇）' }}</button></p>
           <p v-if="showToken" class="token-text">{{ result.qrToken }}</p>
         </div>
