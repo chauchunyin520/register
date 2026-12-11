@@ -223,25 +223,25 @@ onBeforeUnmount(() => {
       <div class="door-top">
         <h1>門口簽到</h1>
         <div class="door-tools">
-          <button class="door-tool" @click="soundOn = !soundOn" :title="soundOn ? '撳一下靜音' : '撳一下開返提示音'">{{ soundOn ? '🔊 提示音' : '🔇 已靜音' }}</button>
-          <button v-if="canFullscreen" class="door-tool" @click="toggleFullscreen">{{ isFullscreen ? '⛶ 退出全螢幕' : '⛶ 全螢幕' }}</button>
+          <button class="door-tool" @click="soundOn = !soundOn" :title="soundOn ? '撳一下靜音' : '撳一下開返提示音'"><span v-if="soundOn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /></svg> 提示音</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" /></svg> 已靜音</span></button>
+          <button v-if="canFullscreen" class="door-tool" @click="toggleFullscreen"><span v-if="isFullscreen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg> 退出全螢幕</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg> 全螢幕</span></button>
           <NuxtLink to="/admin" class="door-back">← 返回管理後台</NuxtLink>
         </div>
       </div>
       <p class="door-count">呢部機今節已簽到 <strong>{{ sessionOk }}</strong> 人<span v-if="sessionRepeat"> · 重複掃描 {{ sessionRepeat }} 次</span></p>
 
       <section v-if="todayEvents.length" class="door-today">
-        <h2>📅 今日活動 <span v-if="countsUpdated" class="meta">· {{ countsUpdated }} 更新</span></h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg> 今日活動 <span v-if="countsUpdated" class="meta">· {{ countsUpdated }} 更新</span></h2>
         <div v-for="ev in todayEvents" :key="ev.id" class="door-event">
-          <p class="door-event-title">🎪 {{ ev.title }}</p>
-          <p class="meta">🕐 {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
+          <p class="door-event-title"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3 2 21h20L12 3z" /><path d="M12 12v9" /></svg> {{ ev.title }}</p>
+          <p class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span></p>
           <p v-if="counts[ev.id]" class="door-event-count">
             ✅ 已簽到 <strong>{{ counts[ev.id].checkedIn }}</strong> / 應到 <strong>{{ counts[ev.id].expected }}</strong> 人
             <span v-if="counts[ev.id].waitlisted"> · ⏳ 候補 {{ counts[ev.id].waitlisted }} 人</span>
           </p>
           <div v-if="counts[ev.id] && counts[ev.id].expected" class="seats" style="max-width:420px"><div class="bar" style="height:9px"><i :style="{ width: (counts[ev.id].checkedIn / counts[ev.id].expected * 100) + '%' }" /></div></div>
           <div v-if="counts[ev.id] && counts[ev.id].recent.length" class="door-recent">
-            <p class="meta" style="margin:.6rem 0 .2rem">🆕 最近簽到</p>
+            <p class="meta" style="margin:.6rem 0 .2rem"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg> 最近簽到</p>
             <ul>
               <li v-for="r in counts[ev.id].recent" :key="r.id">
                 <strong>{{ r.staff_name || r.email }}</strong>
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
       <p v-else class="meta">今日無活動。</p>
 
       <div v-show="scanning" id="qr-reader" class="door-reader" />
-      <button v-if="!scanning" class="btn block door-big-btn" @click="startScan()">📷 開鏡頭掃描 QR code</button>
+      <button v-if="!scanning" class="btn block door-big-btn" @click="startScan()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg> 開鏡頭掃描 QR code</button>
       <button v-else class="btn secondary block door-big-btn" @click="stopScan">停止掃描</button>
 
       <label class="field door-field">
@@ -268,9 +268,9 @@ onBeforeUnmount(() => {
       <Transition name="toast"><p v-if="message" class="alert door-result" :class="kind">{{ message }}</p></Transition>
 
       <div v-if="lastResult" class="door-card">
-        <h2>🎪 {{ lastResult.event?.title || '活動' }}</h2>
+        <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3 2 21h20L12 3z" /><path d="M12 12v9" /></svg> {{ lastResult.event?.title || '活動' }}</h2>
         <p class="door-name">{{ lastResult.staff_name || lastResult.email }}</p>
-        <p class="meta">🕐 {{ fmtDateTime(lastResult.event?.starts_at) }}<span v-if="lastResult.event?.location"> · 📍 {{ lastResult.event.location }}</span></p>
+        <p class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(lastResult.event?.starts_at) }}<span v-if="lastResult.event?.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ lastResult.event.location }}</span></p>
         <hr />
         <table>
           <tbody>
