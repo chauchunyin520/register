@@ -44,7 +44,7 @@ export async function buildReminderEmail(opts: {
   const calPara = calUrl ? `<p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p>` : ''
   // Self-service cancel link. Built from the request origin so it works
   // on any deployment — same format as the confirmation email.
-  const cancelUrl = `${origin}/cancel?id=${reg.id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}`
+  const cancelUrl = `${origin}/cancel?id=${reg.id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}&eventId=${encodeURIComponent(String(ev.id || ''))}`
   const html = `<p>${escName}，你好！</p><p>提提你，「${escTitle}」將於 ${fmtHKT(ev.starts_at)} 舉行，仲有約 ${hours} 小時就開始。</p><p>📍 ${escLocation}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示以下 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p>${qrImg}${calPara}<p>姓名：${escName}<br/>組別：${String(reg.group_name || '')} · 單位：${String(reg.unit_code || '')} · 職系：${String(reg.grade || '')}</p><p>如需取消報名，請按呢度：<a href="${cancelUrl}">取消報名</a>。取消之後 QR code 會即時失效。</p>`
   return {
     subject,
