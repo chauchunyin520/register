@@ -16,7 +16,7 @@ async function logout() {
 <template>
   <header class="site-header">
     <div class="inner">
-      <NuxtLink to="/" class="logo"><span class="dot" />活動報名</NuxtLink>
+      <NuxtLink to="/" class="logo"><span class="logo-mark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z" /><path d="M13 5v2M13 11v2M13 17v2" /></svg></span>活動報名</NuxtLink>
       <nav>
         <NuxtLink to="/">活動列表</NuxtLink>
         <template v-if="isAdmin">
