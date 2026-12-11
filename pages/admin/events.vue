@@ -433,7 +433,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
 
     <section class="panel" style="max-width:760px;margin-bottom:1.5rem">
-      <h1 style="font-size:1.2rem">📋 現有活動（{{ total }}）</h1>
+      <h1 style="font-size:1.2rem"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 現有活動（{{ total }}）</h1>
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
         <button v-for="f in filterPills" :key="f.k" type="button"
           @click="setFilter(f.k)"
@@ -446,14 +446,14 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
-            <p class="meta" style="margin:.2rem 0">🕐 {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · 📍 {{ e.location }}</span></p>
-            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span><span v-if="reminderLabel(e)"> · {{ reminderLabel(e) }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ e.location }}</span></p>
+            <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span><span v-if="reminderLabel(e)"> · {{ reminderLabel(e) }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap">
             <button class="btn secondary sm" :disabled="busy" @click="startEdit(e)">編輯設定</button>
-            <button class="btn secondary sm" :disabled="busy" @click="openDuplicate(e)">📋 複製活動</button>
+            <button class="btn secondary sm" :disabled="busy" @click="openDuplicate(e)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 複製活動</button>
             <button v-if="archivedEnabled" class="btn secondary sm" :disabled="busy" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
-            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy" @click="setDraft(e, !e.draft)">{{ e.draft ? '📣 發布' : '📝 設為草稿' }}</button>
+            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy" @click="setDraft(e, !e.draft)"><span v-if="e.draft"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 11l18-5v12L3 13v-2z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></svg> 發布</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 設為草稿</span></button>
             <button class="btn secondary sm" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
@@ -502,7 +502,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     </section>
     <section class="panel" style="max-width:760px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
-        <h1 style="font-size:1.2rem;margin:0">➕ 新增活動</h1>
+        <h1 style="font-size:1.2rem;margin:0"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M5 12h14" /></svg> 新增活動</h1>
         <button type="button" class="btn secondary" @click="showCreate = !showCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
       </div>
       <form v-if="showCreate" @submit.prevent="create" style="margin-top:1rem">
