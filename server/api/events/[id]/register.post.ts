@@ -4,6 +4,7 @@ import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngDataUrl } from '../../../utils/qr-png'
 import { GROUPS, UNIT_CODES, GRADES } from '../../../../shared/registration-options'
 import { googleCalendarUrl } from '../../../../shared/calendar'
+import { escapeHtml } from '../../../utils/escape-html'
 // NOTE: no `qrcode` import here (top-level or lazy). That package cannot
 // run in the Workers runtime — its PNG path needs a DOM canvas and its
 // pngjs dependency crashes module evaluation — so the email went out
@@ -136,6 +137,12 @@ export default defineEventHandler(async (event) => {
     } catch { /* attachment unavailable */ }
     const qrImg = qrDataUrl ? `<p><img src="${qrDataUrl}" alt="簽到 QR code" width="260" height="260" /></p>` : ''
     const calUrl = googleCalendarUrl({ title: ev.title, startsAt: ev.starts_at, location: ev.location, description: ev.description || '' })
+    // Free text must be escaped before going into the HTML body —
+    // staffName is participant input, title / location are admin input.
+    const escName = escapeHtml(staffName)
+    const escTitle = escapeHtml(ev.title)
+    const escLocation = escapeHtml(ev.location || '')
+    const calPara = calUrl ? `<p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p>` : ''
     // Self-service cancel link for the confirmation / waitlist email.
     // Built from the request origin so it works on any deployment.
     const cancelUrl = `${getRequestURL(event).origin}/cancel?id=${id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}`
@@ -143,8 +150,8 @@ export default defineEventHandler(async (event) => {
       ? `【報名成功】${ev.title} — 請保存 QR code 簽到`
       : `【已加入候補】${ev.title}`
     const bodyHtml = status === 'confirmed'
-      ? `<p>${staffName}，你好！</p><p>你已成功報名「${ev.title}」。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示以下 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p>${qrImg}<p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p><p>姓名：${staffName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p><p>如需取消報名，請按呢度：<a href="${cancelUrl}">取消報名</a>。取消之後 QR code 會即時失效。</p>`
-      : `<p>${staffName}，你好！</p><p>「${ev.title}」名額已滿，你已加入候補名單。有空位嗰陣會按次序自動補上，並再用電郵通知你。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>如需退出候補名單，請按呢度：<a href="${cancelUrl}">取消報名</a>。</p>`
+      ? `<p>${escName}，你好！</p><p>你已成功報名「${escTitle}」。</p><p>📍 ${escLocation}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示以下 QR code 簽到，呢個 QR code 就係你嘅入場憑證，請妥善保存。</p>${qrImg}${calPara}<p>姓名：${escName}<br/>組別：${groupName} · 單位：${unitCode} · 職系：${grade}</p><p>如需取消報名，請按呢度：<a href="${cancelUrl}">取消報名</a>。取消之後 QR code 會即時失效。</p>`
+      : `<p>${escName}，你好！</p><p>「${escTitle}」名額已滿，你已加入候補名單。有空位嗰陣會按次序自動補上，並再用電郵通知你。</p><p>📍 ${escLocation}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>如需退出候補名單，請按呢度：<a href="${cancelUrl}">取消報名</a>。</p>`
     await sendMail({
       to: email, subject, html: bodyHtml,
       attachments: status === 'confirmed' && base64
