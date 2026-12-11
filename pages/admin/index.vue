@@ -143,8 +143,8 @@ onMounted(async () => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="dash-logout-modal-title">
+            <h2 id="dash-logout-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="showLogoutModal = false">取消</button>
@@ -157,21 +157,21 @@ onMounted(async () => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showReminderModal" class="modal-overlay modal-transition" @click.self="!sendingReminder && (showReminderModal = false)">
-          <div class="modal-card" role="alertdialog" aria-modal="true">
+          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="reminder-modal-title">
             <template v-if="sendingReminder">
-              <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">正在寄送提醒…</h2>
+              <h2 id="reminder-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">正在寄送提醒…</h2>
               <p class="meta" style="margin:.2rem 0 1rem">檢查緊邊啲活動到提醒時間，請稍候，唔好關閉視窗。</p>
               <div class="progress-track" role="progressbar" aria-label="處理中"><div class="progress-bar" /></div>
             </template>
             <template v-else-if="reminderResult">
-              <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ reminderError ? '寄送失敗' : '已檢查' }}</h2>
+              <h2 id="reminder-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ reminderError ? '寄送失敗' : '已檢查' }}</h2>
               <p class="meta" style="margin:.2rem 0 1.2rem">{{ reminderResult }}</p>
               <div style="display:flex;justify-content:flex-end;gap:.6rem">
                 <button class="btn" @click="showReminderModal = false">關閉</button>
               </div>
             </template>
             <template v-else>
-              <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">寄出提醒？</h2>
+              <h2 id="reminder-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">寄出提醒？</h2>
               <p class="meta" style="margin:.2rem 0 1.2rem">檢查所有未開始活動，到咗提醒時間（24 小時／4 小時前）就寄提醒信俾已確認參加者。每種提醒每人最多寄一次。</p>
               <div style="display:flex;justify-content:flex-end;gap:.6rem">
                 <button class="btn secondary" @click="showReminderModal = false">取消</button>
@@ -185,8 +185,8 @@ onMounted(async () => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showBackupModal" class="modal-overlay modal-transition" @click.self="showBackupModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">下載備份？</h2>
+          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="backup-modal-title">
+            <h2 id="backup-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">下載備份？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">下載所有活動同報名紀錄（JSON，包括已歸檔同已取消），留底或者備份。海報檔案本身唔包括在內。</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="showBackupModal = false">取消</button>
