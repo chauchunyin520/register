@@ -39,11 +39,21 @@ export default defineEventHandler(async (event) => {
   // can tell it changed. Skipped before the migration runs.
   const updatedAtEnabled = await hasUpdatedAtColumn(db)
   const nowIso = new Date().toISOString()
-  const upd: any = await db.prepare(
-    updatedAtEnabled
-      ? 'UPDATE events SET poster_key = ?, updated_at = ? WHERE id = ?'
-      : 'UPDATE events SET poster_key = ? WHERE id = ?'
-  ).bind(...(updatedAtEnabled ? [key, nowIso, eventId] : [key, eventId])).run()
+  const upd: any = await (async () => {
+    try {
+      return await db.prepare(
+        updatedAtEnabled
+          ? 'UPDATE events SET poster_key = ?, updated_at = ? WHERE id = ?'
+          : 'UPDATE events SET poster_key = ? WHERE id = ?'
+      ).bind(...(updatedAtEnabled ? [key, nowIso, eventId] : [key, eventId])).run()
+    } catch (e) {
+      // The DB write itself threw: delete the just-uploaded R2 object
+      // so it does not linger as an orphan, then rethrow the original
+      // error — the cleanup must never mask it.
+      try { await bucket.delete(key) } catch { /* best-effort */ }
+      throw e
+    }
+  })()
   if (!upd?.meta?.changes) {
     // The event vanished between the read and the write: remove the
     // orphaned R2 object and report 404 instead of a poster URL that
