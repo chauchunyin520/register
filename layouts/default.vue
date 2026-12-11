@@ -24,12 +24,16 @@ async function logout() {
           <a href="#" @click.prevent="logout">登出</a>
         </template>
         <NuxtLink v-else to="/login">工作人員登入</NuxtLink>
-        <a href="#" @click.prevent="cycleTheme" :title="`主題：${themeMode === 'auto' ? '跟隨系統' : themeMode === 'dark' ? '深色' : '淺色'}`">{{ themeMode === 'dark' ? '☀️' : themeMode === 'light' ? '🌙' : '🌓' }}</a>
+        <a href="#" @click.prevent="cycleTheme" :title="`主題：${themeMode === 'auto' ? '跟隨系統' : themeMode === 'dark' ? '深色' : '淺色'}`" style="display:inline-flex;align-items:center">
+          <svg v-if="themeMode === 'dark'" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+          <svg v-else-if="themeMode === 'light'" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" /></svg>
+          <svg v-else viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" /></svg>
+        </a>
       </nav>
     </div>
   </header>
   <slot />
   <footer class="site-footer">
-    <div class="inner">免費活動報名系統 · Nuxt + Cloudflare Pages / D1 / KV</div>
+    <div class="inner">免費活動報名系統</div>
   </footer>
 </template>
