@@ -102,7 +102,7 @@ async function resendEmail(r: any) {
 
 <template>
   <main class="container">
-    <NuxtLink to="/admin" class="back-link">← 返回管理後台</NuxtLink>
+    <NuxtLink to="/admin" class="btn secondary sm" style="margin-bottom:1rem">← 返回管理後台</NuxtLink>
     <section class="panel" style="max-width:none">
       <h1>報名名單</h1>
       <label class="field">
