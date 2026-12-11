@@ -448,7 +448,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
 
 <template>
   <main class="container">
-    <NuxtLink to="/admin" class="back-link">← 返回管理後台</NuxtLink>
+    <NuxtLink to="/admin" class="btn secondary sm" style="margin-bottom:1rem">← 返回管理後台</NuxtLink>
 
     <section class="hero">
       <h1>活動管理</h1>
@@ -469,7 +469,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       </div>
       <div v-for="e in events" :key="e.id" style="border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1rem">
         <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap">
-          <img v-if="e.poster_key" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
+          <img v-if="e.poster_key" loading="lazy" :src="`/api/events/${e.id}/poster?k=${encodeURIComponent(e.poster_key)}`" :alt="e.title" style="width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px" />
           <div style="flex:1;min-width:220px">
             <strong>{{ e.title }}</strong>
             <p class="meta" style="margin:.2rem 0"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(e.starts_at) }}<span v-if="e.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ e.location }}</span></p>
@@ -559,9 +559,9 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="modal" class="modal-overlay modal-transition" @click.self="!busy && (modal = null)">
-        <div class="modal-card" role="alertdialog" aria-modal="true">
+        <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="events-modal-title">
           <template v-if="!busy">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : modal.type === 'draft' ? '設為草稿？' : '複製活動？' }}</h2>
+            <h2 id="events-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : modal.type === 'draft' ? '設為草稿？' : '複製活動？' }}</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">
               <template v-if="modal.type === 'delete'">
                 確定要刪除「{{ modal.event.title }}」？只有未有人報名嘅活動先刪到，刪除之後無法還原。
@@ -593,7 +593,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             </div>
           </template>
           <template v-else>
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : modal.type === 'archive' ? '正在歸檔活動…' : modal.type === 'draft' ? '正在設為草稿…' : '正在複製活動…' }}</h2>
+            <h2 id="events-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '正在刪除活動…' : modal.type === 'archive' ? '正在歸檔活動…' : modal.type === 'draft' ? '正在設為草稿…' : '正在複製活動…' }}</h2>
             <p class="meta" style="margin:.2rem 0 1rem">「{{ modal.event.title }}」，請稍候，唔好關閉視窗。</p>
             <div class="progress-track" role="progressbar" aria-label="處理中"><div class="progress-bar" /></div>
           </template>
