@@ -121,13 +121,13 @@ async function resendEmail(r: any) {
         <p class="meta">共 {{ rows.length }} 個報名 · 確認名單 {{ confirmedCount }} 人 · <a :href="csvUrl">下載 CSV</a> · <a :href="checkinsCsvUrl">下載簽到記錄 CSV</a> · <NuxtLink :to="`/admin/print?eventId=${selectedId}`" target="_blank">確認名單／下載 PDF</NuxtLink></p>
         <label class="field" style="margin:.6rem 0 0">
           搜尋
-          <input v-model="search" type="search" placeholder="搜尋姓名、電郵、組別、單位、職系…" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff" />
+          <input v-model="search" type="search" placeholder="搜尋姓名、電郵、組別、單位、職系…" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface)" />
         </label>
         <p class="meta" style="margin:.6rem 0 0">顯示 {{ searchedRows.length ? (Math.min(page, pageCount) - 1) * PAGE_SIZE + 1 : 0 }}–{{ Math.min(searchedRows.length, Math.min(page, pageCount) * PAGE_SIZE) }} 個，共 {{ searchedRows.length }} 個<span v-if="search.trim()">（已篩選）</span></p>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem">
           <button v-for="f in [{k:'all',label:'全部'},{k:'confirmed',label:'已確認'},{k:'checked_in',label:'已簽到'},{k:'waitlisted',label:'候補'},{k:'cancelled',label:'已取消'}]" :key="f.k" type="button"
             @click="filter = f.k"
-            :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${filter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`">
+            :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${filter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:var(--surface)'}`">
             {{ f.label }}（{{ counts[f.k] || 0 }}）
           </button>
         </div>
@@ -173,7 +173,7 @@ async function resendEmail(r: any) {
         </div>
         <div v-if="pageCount > 1" style="display:flex;gap:.4rem;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:1rem">
           <button type="button" class="btn secondary" :disabled="page <= 1" style="padding:.4rem .9rem" @click="page--">‹ 上一頁</button>
-          <button v-for="n in pageNumbers" :key="n" type="button" :style="`padding:.4rem .8rem;border-radius:8px;border:1px solid var(--border);cursor:pointer;${n === Math.min(page, pageCount) ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:#fff'}`" @click="page = n">{{ n }}</button>
+          <button v-for="n in pageNumbers" :key="n" type="button" :style="`padding:.4rem .8rem;border-radius:8px;border:1px solid var(--border);cursor:pointer;${n === Math.min(page, pageCount) ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:var(--surface)'}`" @click="page = n">{{ n }}</button>
           <button type="button" class="btn secondary" :disabled="page >= pageCount" style="padding:.4rem .9rem" @click="page++">下一頁 ›</button>
           <span class="meta">第 {{ Math.min(page, pageCount) }} / {{ pageCount }} 頁</span>
         </div>
