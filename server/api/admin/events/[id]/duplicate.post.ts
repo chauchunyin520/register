@@ -24,7 +24,11 @@ export default defineEventHandler(async (event) => {
 
   const body = await readBody(event).catch(() => ({}))
   // Custom title from the duplicate modal; defaults to "原標題（副本）".
-  const newTitle = String(body?.title || '').trim() || `${src.title}（副本）`
+  // Only the admin-supplied override is capped — the default is derived
+  // from the source title and is left alone.
+  const customTitle = String(body?.title || '').trim()
+  if (customTitle.length > 200) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以超過 200 字' })
+  const newTitle = customTitle || `${src.title}（副本）`
   let startsAt = src.starts_at as string
   let closesAt = src.closes_at as string | null
   let timesChanged = false
@@ -57,33 +61,51 @@ export default defineEventHandler(async (event) => {
   const updatedAtEnabled = await hasUpdatedAtColumn(db)
   const nowIso = new Date().toISOString()
 
-  const newId = `evt-${crypto.randomUUID().slice(0, 8)}`
+  const insertSql = `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''}${reminderEnabled ? ', reminder_hours' : ''}${updatedAtEnabled ? ', updated_at' : ''})
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''}${reminderEnabled ? ', ?' : ''}${updatedAtEnabled ? ', ?' : ''})`
+  // Full UUID + retry on UNIQUE conflict. The poster copy runs inside
+  // the loop because its key carries the new id; a failed INSERT deletes
+  // the just-copied object so a failed duplicate leaves no orphan in R2.
+  let newId = ''
   let posterKey: string | null = null
-  if (src.poster_key) {
-    const bucket = getBucket(event)
-    if (bucket) {
-      try {
-        const obj = await bucket.get(src.poster_key as string)
-        if (obj) {
-          const ext = String(src.poster_key).split('.').pop()
-          posterKey = `posters/${newId}.${ext}`
-          await bucket.put(posterKey, await obj.arrayBuffer(), {
-            httpMetadata: { contentType: obj.httpMetadata?.contentType }
-          })
-        }
-      } catch { /* poster copy is best-effort */ }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    newId = `evt-${crypto.randomUUID()}`
+    posterKey = null
+    if (src.poster_key) {
+      const bucket = getBucket(event)
+      if (bucket) {
+        try {
+          const obj = await bucket.get(src.poster_key as string)
+          if (obj) {
+            const ext = String(src.poster_key).split('.').pop()
+            const key = `posters/${newId}.${ext}`
+            await bucket.put(key, await obj.arrayBuffer(), {
+              httpMetadata: { contentType: obj.httpMetadata?.contentType }
+            })
+            posterKey = key
+          }
+        } catch { /* poster copy is best-effort */ }
+      }
+    }
+    try {
+      await db.prepare(insertSql).bind(
+        newId, newTitle, src.description || '', startsAt, closesAt,
+        src.location || '', src.capacity, posterKey,
+        ...(reminderEnabled ? [reminderHours] : []),
+        ...(updatedAtEnabled ? [nowIso] : [])
+      ).run()
+      break
+    } catch (e: any) {
+      // The DB write failed: delete the just-copied poster object (if
+      // any) so it does not linger as an orphan in R2.
+      if (posterKey) {
+        try { await getBucket(event)?.delete(posterKey) } catch { /* best-effort */ }
+        posterKey = null
+      }
+      if (attempt < 2 && /UNIQUE|unique constraint/i.test(String(e?.message || e || ''))) continue
+      throw e
     }
   }
-
-  await db.prepare(
-    `INSERT INTO events (id, title, description, starts_at, closes_at, location, capacity, status, poster_key${draftEnabled ? ', draft' : ''}${reminderEnabled ? ', reminder_hours' : ''}${updatedAtEnabled ? ', updated_at' : ''})
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?${draftEnabled ? ', 1' : ''}${reminderEnabled ? ', ?' : ''}${updatedAtEnabled ? ', ?' : ''})`
-  ).bind(
-    newId, newTitle, src.description || '', startsAt, closesAt,
-    src.location || '', src.capacity, posterKey,
-    ...(reminderEnabled ? [reminderHours] : []),
-    ...(updatedAtEnabled ? [nowIso] : [])
-  ).run()
 
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
