@@ -39,7 +39,17 @@ a:hover { text-decoration: underline; }
   display: flex; align-items: center; justify-content: space-between;
 }
 .logo { font-weight: 800; font-size: 1.1rem; color: var(--text); display: flex; gap: .5rem; align-items: center; }
-.logo .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); display: inline-block; }
+.logo-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9px; background: var(--brand); color: #fff; flex: none; }
+.logo-mark svg { width: 18px; height: 18px; }
+/* Brand line at the top of the login card. */
+.login-brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.1rem; margin-bottom: .75rem; }
+/* Info chips on the event detail page (date, location, free). */
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.chip { display: inline-flex; align-items: center; gap: .35rem; background: rgba(127, 127, 127, .08); border: 1px solid var(--border); border-radius: 980px; padding: .35rem .8rem; font-size: .92rem; }
+.chip svg { vertical-align: -2px; }
+/* Login card uses the same gradient as the hero. .panel.login-panel beats
+   the plain .panel background by specificity, wherever it sits in the file. */
+.panel.login-panel { background: linear-gradient(135deg, #e8f1fe 0%, #f3f8ff 55%, #eef6f0 100%); }
 .site-header nav a { color: var(--muted); margin-left: 1.25rem; font-size: .95rem; }
 
 .container { max-width: 880px; margin: 0 auto; padding: 2rem 1.25rem 3.5rem; }
@@ -197,12 +207,6 @@ a { color: var(--brand); }
   border-bottom: 1px solid rgba(0, 0, 0, .08);
 }
 .logo { font-weight: 700; letter-spacing: -.02em; }
-/* Traffic-light dots in place of the single brand dot */
-.logo .dot {
-  width: 10px; height: 10px; border-radius: 50%;
-  background: #ff5f57; margin-right: 34px; flex: none;
-  box-shadow: 15px 0 0 #febc2e, 30px 0 0 #28c840;
-}
 .site-header nav a { color: #424245; font-size: .9rem; }
 .site-header nav a:hover { color: var(--brand); text-decoration: none; }
 
@@ -313,6 +317,10 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
     background: linear-gradient(135deg, #1d2f4d 0%, #1e2a3a 55%, #1c2b26 100%);
     border-color: rgba(255, 255, 255, .1);
   }
+  :root:not([data-theme="light"]) .panel.login-panel {
+    background: linear-gradient(135deg, #1d2f4d 0%, #1e2a3a 55%, #1c2b26 100%);
+    border-color: rgba(255, 255, 255, .1);
+  }
 }
 :root[data-theme="dark"] {
   --bg: #1e1e1e; --surface: #2c2c2e; --text: #f5f5f7; --muted: #98989d;
@@ -336,6 +344,10 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
 :root[data-theme="dark"] .seats .bar { background: rgba(255, 255, 255, .14); }
 :root[data-theme="dark"] .admin-sidebar { background: rgba(40, 40, 42, .78); border-right-color: rgba(255, 255, 255, .1); }
 :root[data-theme="dark"] .hero {
+  background: linear-gradient(135deg, #1d2f4d 0%, #1e2a3a 55%, #1c2b26 100%);
+  border-color: rgba(255, 255, 255, .1);
+}
+:root[data-theme="dark"] .panel.login-panel {
   background: linear-gradient(135deg, #1d2f4d 0%, #1e2a3a 55%, #1c2b26 100%);
   border-color: rgba(255, 255, 255, .1);
 }
