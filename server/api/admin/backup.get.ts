@@ -1,4 +1,5 @@
 import { getDB, requireAdmin } from '../../utils/cloudflare'
+import { logAdmin } from '../../utils/audit'
 
 // GET /api/admin/backup  (admin only)
 // Full-site backup as a single JSON download: every event (including
@@ -7,6 +8,11 @@ import { getDB, requireAdmin } from '../../utils/cloudflare'
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const db = getDB(event)
+  // A backup exports every registration (including personal details),
+  // so it leaves an audit trail like every other admin write. logAdmin
+  // is best-effort: the download still works if migration 0005 has
+  // not run.
+  await logAdmin(db, 'backup_download', 'backup', '', '下載全站備份')
   const { results: events } = await db.prepare(
     'SELECT * FROM events ORDER BY starts_at DESC'
   ).all()
