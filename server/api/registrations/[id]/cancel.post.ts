@@ -2,6 +2,7 @@ import { getDB, getKV, signToken, verifyToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
+import { escapeHtml } from '../../../utils/escape-html'
 import { hkDay } from '../../../utils/hk-date'
 // NOTE: no `qrcode` import here — that package cannot run in the Workers
 // runtime (its PNG path needs a DOM canvas; its pngjs dependency crashes
@@ -74,7 +75,11 @@ export default defineEventHandler(async (event) => {
           `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
         ).bind(next.id).run()
         if (!done.meta?.changes) continue // someone else took them; try the next one
-        promoted = next.email
+        // Return the promoted registration's id, not their email: the
+        // caller only holds a QR token (no login) and must not learn
+        // another participant's email address. Same as the admin PATCH
+        // side, which returns the id.
+        promoted = String(next.id)
         // Tell the promoted person they now have a confirmed seat (best-effort).
         // Attach their QR code: a waitlisted person never got one by email, so
         // "show your original QR" would otherwise leave them with nothing to show.
@@ -88,7 +93,7 @@ export default defineEventHandler(async (event) => {
           emailed = await sendMail({
             to: String(next.email),
             subject: `【候補轉正】${ev.title} — 你已有確認名額`,
-            html: `<p>${next.staff_name || ''}，你好！</p><p>「${ev.title}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${ev.location || ''}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
+            html: `<p>${escapeHtml(next.staff_name)}，你好！</p><p>「${escapeHtml(ev.title)}」有空位，你已由候補名單自動轉為<strong>已確認</strong>。</p><p>📍 ${escapeHtml(ev.location || '')}<br/>🕐 ${fmtHKT(ev.starts_at)}</p><p>活動當日請出示附件嘅 QR code 簽到。</p>`,
             attachments: base64 ? [{ filename: 'checkin-qr.png', content: base64 }] : undefined
           })
         } catch { /* email failure must never fail the cancel */ }
