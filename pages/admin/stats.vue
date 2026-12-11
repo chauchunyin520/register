@@ -28,7 +28,12 @@ function breakdown(key: string) {
 const byGroup = computed(() => breakdown('group_name'))
 const byUnit = computed(() => breakdown('unit_code'))
 const byGrade = computed(() => breakdown('grade'))
-const maxCount = computed(() => Math.max(1, ...byGroup.value.map(x => x[1]), ...byUnit.value.map(x => x[1]), ...byGrade.value.map(x => x[1])))
+
+// Each breakdown scales to its own max, so bars within a group are
+// comparable even when groups differ greatly in size.
+function blockMax(data: [string, number][]): number {
+  return Math.max(1, ...data.map(x => x[1]))
+}
 
 async function load() {
   if (!eventId.value) return
@@ -70,13 +75,13 @@ onMounted(() => {
         <span>❌ 已取消 <strong>{{ cancelled.length }}</strong></span>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr;gap:1.25rem">
-        <section v-for="blk in [{title:'組別', data: byGroup},{title:'單位代碼', data: byUnit},{title:'職系', data: byGrade}]" :key="blk.title" class="panel" style="max-width:none;padding:1.5rem 1.75rem">
-          <h2 style="margin:.1rem 0 1.1rem;font-size:1.3rem">{{ blk.title }}</h2>
+      <div style="display:grid;grid-template-columns:1fr;gap:1.75rem">
+        <section v-for="blk in [{title:'組別', data: byGroup},{title:'單位代碼', data: byUnit},{title:'職系', data: byGrade}]" :key="blk.title" class="stat-block">
+          <h2 style="margin:.1rem 0 1rem;font-size:1.15rem">{{ blk.title }}</h2>
           <p v-if="!blk.data.length" class="meta">暫時未有數據</p>
           <div v-for="[label, n] in blk.data" :key="label" style="display:flex;align-items:center;gap:.8rem;margin-bottom:.9rem">
             <span style="min-width:110px;flex-shrink:0;font-size:1.1rem">{{ label }}</span>
-            <div class="seats" style="flex:1"><div class="bar" style="height:22px"><i :style="{ width: Math.round(n / maxCount * 100) + '%' }" /></div></div>
+            <div class="seats" style="flex:1"><div class="bar" style="height:22px"><i :style="{ width: Math.round(n / blockMax(blk.data) * 100) + '%' }" /></div></div>
             <strong style="min-width:56px;flex-shrink:0;text-align:right;font-size:1.1rem">{{ n }} 人</strong>
           </div>
         </section>
@@ -85,3 +90,8 @@ onMounted(() => {
     <p v-if="loading" class="meta">載入緊…</p>
   </main>
 </template>
+
+<style scoped>
+/* No cards for the breakdowns — groups are separated by a hairline. */
+.stat-block + .stat-block { border-top: 1px solid var(--border); padding-top: 1.5rem; }
+</style>
