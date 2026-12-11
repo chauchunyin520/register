@@ -409,6 +409,15 @@ select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px 
   box-shadow: 0 8px 24px rgba(0, 0, 0, .18), 0 24px 64px -16px rgba(0, 0, 0, .32);
   animation: modalPop .18s ease both;
 }
+/* Wide modal for the registration form: fits the two-column form grid,
+   and scrolls internally when the content is taller than the viewport. */
+.modal-card.wide { width: min(560px, 100%); max-height: calc(100vh - 3rem); overflow-y: auto; }
+.modal-close {
+  flex: none; width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(127, 127, 127, .16); color: var(--muted); font-size: 1rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.modal-close:hover { background: rgba(127, 127, 127, .28); }
 .btn.danger { background: #ff3b30; }
 .btn.danger:hover { background: #f02e24; }
 @keyframes modalFade { from { opacity: 0; } to { opacity: 1; } }
