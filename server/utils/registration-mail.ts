@@ -45,7 +45,7 @@ const escLocation = escapeHtml(ev.location || '')
 const calPara = calUrl ? `<p>📅 <a href="${calUrl}">加入 Google 行事曆</a></p>` : ''
 // Self-service cancel link. Built from the request origin so it works
 // on any deployment.
-const cancelUrl = `${origin}/cancel?id=${reg.id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}`
+const cancelUrl = `${origin}/cancel?id=${reg.id}&token=${encodeURIComponent(qrToken)}&event=${encodeURIComponent(String(ev.title || ''))}&eventId=${encodeURIComponent(String(ev.id || ''))}`
 const subject = status === 'waitlisted'
 ? `【已加入候補】${ev.title}`
 : `【報名成功】${ev.title} — 請保存 QR code 簽到`
