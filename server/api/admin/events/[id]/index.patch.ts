@@ -1,6 +1,6 @@
 import { getDB, getKV, requireAdmin, signToken } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
-import { validateEventTimes } from '../../../../utils/events_admin'
+import { validateEventTimes, hasUpdatedAtColumn } from '../../../../utils/events_admin'
 import { normalizeReminderHours, hasReminderHoursColumn, hasEventRemindersTable } from '../../../../utils/reminders'
 import { sendMail, fmtHKT } from '../../../../utils/mail'
 import { qrToPngBase64 } from '../../../../utils/qr-png'
@@ -15,6 +15,17 @@ export default defineEventHandler(async (event) => {
   const db = getDB(event)
   const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(id).first()
   if (!ev) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+
+  // Optimistic locking (migration 0009): the admin page sends the
+  // updated_at it loaded; if the row changed since, reject with 409 so
+  // the second editor refreshes instead of silently overwriting.
+  // Pre-0009 databases have no updated_at column — skip the lock and
+  // the updated_at write, and the old behaviour applies. A missing or
+  // empty updatedAt means "no lock" (old rows have NULL).
+  const updatedAtEnabled = await hasUpdatedAtColumn(db)
+  if (updatedAtEnabled && typeof body?.updatedAt === 'string' && body.updatedAt.trim() !== '' && body.updatedAt !== (ev as any).updated_at) {
+    throw createError({ statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' })
+  }
 
   const next = {
     title: body?.title !== undefined ? String(body.title).trim() : ev.title,
@@ -65,6 +76,19 @@ export default defineEventHandler(async (event) => {
     if (!['open', 'closed', 'cancelled'].includes(body.status)) {
       throw createError({ statusCode: 400, statusMessage: '狀態只可以係 open / closed / cancelled' })
     }
+    // Reopening an event whose effective close has already passed would
+    // be flipped straight back to closed by lazy auto-close on the next
+    // list load, so reject it here (the frontend has the same check
+    // inline; this is the server backstop). Only when the status is
+    // actually changing from non-open to open — keeping an already-open
+    // event open must still save. Times set in the same body count, so
+    // extending the close and reopening together still works.
+    if (body.status === 'open' && ev.status !== 'open') {
+      const effCloseMs = new Date(next.closes_at ?? next.starts_at).getTime()
+      if (!isNaN(effCloseMs) && effCloseMs <= Date.now()) {
+        throw createError({ statusCode: 400, statusMessage: '報名截止時間已過，要改期先可以重新開放' })
+      }
+    }
     next.status = body.status
   }
   // Per-event reminder times (migration 0008): an array of hours before
@@ -78,21 +102,27 @@ export default defineEventHandler(async (event) => {
     reminderHoursSql = JSON.stringify(hours)
   }
 
+  const nowIso = new Date().toISOString()
   const setCols = 'title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ?'
   const setArgs: any[] = [next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status]
   if (reminderHoursSql !== null) {
     setArgs.push(reminderHoursSql)
   }
+  if (updatedAtEnabled) {
+    setArgs.push(nowIso)
+  }
   await db.prepare(
-    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''} WHERE id = ?`
+    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''}${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE id = ?`
   ).bind(...setArgs, id).run()
   await logAdmin(db, 'event_update', 'event', id, next.title)
 
   // Fix 5 — reschedule resets reminder claims: claims were made against
   // the old start time, so the new time would never get reminders.
-  // Only when starts_at actually changed. Best-effort, so a missing
+  // Only when starts_at actually changed. Compare instants, not strings:
+  // the same instant stored in a different format (e.g. '+08:00' vs
+  // ISO-Z) must not reset the claims. Best-effort, so a missing
   // event_reminders table (migration 0008 not run) never fails the PATCH.
-  if (next.starts_at !== ev.starts_at) {
+  if (new Date(next.starts_at).getTime() !== new Date(ev.starts_at).getTime()) {
     try {
       if (await hasEventRemindersTable(db)) {
         await db.prepare(
@@ -174,5 +204,5 @@ export default defineEventHandler(async (event) => {
 
   const kv = getKV(event)
   if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
-  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}), promoted }
+  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}), ...(updatedAtEnabled ? { updated_at: nowIso } : {}), promoted }
 })
