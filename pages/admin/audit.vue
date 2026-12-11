@@ -14,7 +14,8 @@ const labels: Record<string, string> = {
   registration_status: '更改報名狀態',
   registration_resend: '補發確認電郵',
   email_failed: '電郵發送失敗',
-  reminders_send: '寄出活動前提醒'
+  reminders_send: '寄出活動前提醒',
+  backup_download: '下載資料備份'
 }
 function fmtTime(iso: string) {
   const d = new Date(iso)
