@@ -4,8 +4,22 @@ import { getDB, getBucket } from '../../../utils/cloudflare'
 export default defineEventHandler(async (event) => {
   const eventId = getRouterParam(event, 'id')!
   const db = getDB(event)
-  const ev = await db.prepare('SELECT poster_key FROM events WHERE id = ?').bind(eventId).first()
+  const ev = await db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId).first()
   if (!ev?.poster_key) throw createError({ statusCode: 404, statusMessage: '此活動未有海報' })
+  // A draft, archived or cancelled event's poster is not public — the
+  // public detail page 404s for those events, so the poster must too.
+  // (archived / draft are separate flags, read in JS so this keeps
+  // working if the columns are missing: undefined is falsy.)
+  if ((ev as any).draft || (ev as any).archived || ev.status === 'cancelled') {
+    throw createError({ statusCode: 404, statusMessage: '此活動未有海報' })
+  }
+  // When the caller passes ?k=, it must match the stored poster key —
+  // the public frontend already sends it. Callers that omit ?k=
+  // (e.g. older links) still work.
+  const k = getQuery(event).k
+  if (typeof k === 'string' && k !== '' && k !== ev.poster_key) {
+    throw createError({ statusCode: 404, statusMessage: '此活動未有海報' })
+  }
 
   const bucket = getBucket(event)
   if (!bucket) throw createError({ statusCode: 500, statusMessage: 'R2 binding BUCKET is not configured' })
