@@ -35,7 +35,7 @@ try {
 
 <template>
   <main class="container">
-    <NuxtLink to="/admin" class="back-link">← 返回管理後台</NuxtLink>
+    <NuxtLink to="/admin" class="btn secondary sm" style="margin-bottom:1rem">← 返回管理後台</NuxtLink>
     <section class="panel" style="max-width:760px">
       <h1><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 操作記錄</h1>
       <p class="meta">記錄管理員做過嘅操作（新增／更新／刪除／複製活動、更改報名狀態、寄出活動前提醒），最新嘅排最前，最多顯示 100 項。</p>
