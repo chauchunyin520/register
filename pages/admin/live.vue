@@ -4,17 +4,6 @@ import { fmtDateTime, fmtDateTimeShort } from '../../shared/dates'
 
 // Live check-in board: polls the registrations API every 10 seconds.
 const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
-// The plain dropdown list hides archived and draft events, but the live
-// board should show them too (with their status), so fetch those views
-// as well and merge. Limit 50 is the server cap; archived/draft counts
-// are small.
-const { data: archivedEvents } = await useFetch<any>('/api/admin/events', { query: { status: 'archived', page: 1, limit: 50 } })
-const { data: draftEvents } = await useFetch<any>('/api/admin/events', { query: { status: 'draft', page: 1, limit: 50 } })
-const allEvents = computed(() => {
-  const map = new Map<string, any>()
-  for (const e of [...(adminEvents.value || []), ...(archivedEvents.value?.events || []), ...(draftEvents.value?.events || [])]) map.set(e.id, e)
-  return [...map.values()]
-})
 const liveEventId = ref('')
 const liveRows = ref<any[]>([])
 const liveUpdated = ref('')
@@ -56,7 +45,17 @@ function optionStatus(e: any): string {
   return parts.join(' · ')
 }
 
-const liveEvent = computed(() => (allEvents.value || []).find((e: any) => e.id === liveEventId.value))
+// The live board only lists events that have not ended yet: start day
+// in HKT is today or later, not cancelled, not archived, not draft.
+// Everything else already has its place in the admin events list
+// (已歸檔 / 草稿 / 已截止 / 已取消), so it does not belong here.
+// Today counts as well: the board is used during the event day too.
+const upcomingEvents = computed(() => (adminEvents.value || []).filter((e: any) => {
+  const day = liveDayStatus(e)
+  return day === 'upcoming' || day === 'started'
+}))
+
+const liveEvent = computed(() => (upcomingEvents.value || []).find((e: any) => e.id === liveEventId.value))
 const checkedIn = computed(() => liveRows.value.filter(r => r.status === 'checked_in'))
 const pending = computed(() => liveRows.value.filter(r => r.status === 'confirmed'))
 const waitlisted = computed(() => liveRows.value.filter(r => r.status === 'waitlisted'))
@@ -76,9 +75,8 @@ async function loadLive() {
 
 watch(liveEventId, loadLive)
 onMounted(() => {
-  // Auto-select the earliest event actually open for check-in: drafts
-  // and archived events also carry status 'open', so skip them here.
-  const open = (allEvents.value || []).filter((e: any) => e.status === 'open' && !e.archived && !e.draft)
+  // Auto-select the earliest event actually open for check-in.
+  const open = (upcomingEvents.value || []).filter((e: any) => e.status === 'open')
     .sort((a: any, b: any) => String(a.starts_at).localeCompare(String(b.starts_at)))
   if (open.length) liveEventId.value = open[0].id
   liveTimer.value = setInterval(() => { if (!document.hidden) loadLive() }, 10000)
@@ -97,7 +95,7 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
         活動
         <select v-model="liveEventId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
           <option value="" disabled>請選擇活動</option>
-          <option v-for="e in allEvents" :key="e.id" :value="e.id">{{ e.title }}（{{ optionStatus(e) }}）</option>
+          <option v-for="e in upcomingEvents" :key="e.id" :value="e.id">{{ e.title }}（{{ optionStatus(e) }}）</option>
         </select>
       </label>
       <template v-if="liveEventId">
