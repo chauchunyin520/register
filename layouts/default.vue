@@ -44,15 +44,17 @@ async function confirmLogout() {
     <div class="inner">免費活動報名系統</div>
   </footer>
   <Teleport to="body">
-    <div v-if="showLogoutModal" class="modal-overlay" @click.self="showLogoutModal = false">
-      <div class="modal-card" role="alertdialog" aria-modal="true">
-        <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
-        <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
-        <div style="display:flex;justify-content:flex-end;gap:.6rem">
-          <button class="btn secondary" @click="showLogoutModal = false">取消</button>
-          <button class="btn" @click="confirmLogout">登出</button>
+    <Transition name="modal-fade">
+      <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
+        <div class="modal-card" role="alertdialog" aria-modal="true">
+          <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+          <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+          <div style="display:flex;justify-content:flex-end;gap:.6rem">
+            <button class="btn secondary" @click="showLogoutModal = false">取消</button>
+            <button class="btn" @click="confirmLogout">登出</button>
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>
