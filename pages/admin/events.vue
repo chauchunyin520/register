@@ -184,6 +184,17 @@ const form = reactive({ title: '', description: '', startsAt: '', location: '', 
 // upload cannot happen in the same request as the create.
 const createPosterFile = ref<File | null>(null)
 const createPosterInput = ref<HTMLInputElement | null>(null)
+// The create form's defaults: capacity 50, 24h reminder on, everything
+// else empty. Anything different means the admin typed something.
+function createDirty(): boolean {
+  return form.title !== '' || form.description !== '' || form.startsAt !== '' || form.location !== '' || form.capacity !== 50 || form.closesAt !== '' || form.draft || !form.rem24 || form.rem4 || !!createPosterFile.value
+}
+// Collapsing the create form throws away what was typed — ask first,
+// but only when there is actually something to lose.
+function toggleCreate() {
+  if (showCreate.value && createDirty() && !confirm('你有未儲存嘅改動，收起會丟失，確定？')) return
+  showCreate.value = !showCreate.value
+}
 function onCreatePoster(e: Event) {
   const input = e.target as HTMLInputElement
   createPosterFile.value = input.files?.[0] || null
@@ -236,6 +247,12 @@ function editDirty(): boolean {
   const snap = editSnapshot.value
   if (!editId.value || !snap) return false
   return edit.title !== snap.title || edit.description !== snap.description || edit.startsAt !== snap.startsAt || edit.location !== snap.location || edit.capacity !== snap.capacity || edit.closesAt !== snap.closesAt || edit.status !== snap.status || edit.rem24 !== snap.rem24 || edit.rem4 !== snap.rem4
+}
+// Collapsing the edit panel throws away unsaved changes, same as
+// switching edit target (startEdit) — ask first.
+function collapseEdit() {
+  if (editDirty() && !confirm('你有未儲存嘅改動，收起會丟失，確定？')) return
+  editId.value = ''
 }
 // All event times are Hong Kong wall time (UTC+8), whatever the admin
 // browser's local timezone is: datetime-local inputs show the HKT wall
@@ -497,7 +514,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <Transition name="toast"><p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
           <div style="display:flex;gap:.5rem">
             <button type="submit" class="btn" :disabled="busy || editTimesInvalid || editReopenInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
-            <button type="button" class="btn secondary" @click="editId = ''">收起</button>
+            <button type="button" class="btn secondary" @click="collapseEdit">收起</button>
           </div>
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
         </form>
@@ -512,7 +529,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <section class="panel" style="max-width:760px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
         <h1 style="font-size:1.2rem;margin:0"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M5 12h14" /></svg> 新增活動</h1>
-        <button type="button" class="btn secondary" @click="showCreate = !showCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
+        <button type="button" class="btn secondary" @click="toggleCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
       </div>
       <form v-if="showCreate" @submit.prevent="create" style="margin-top:1rem">
         <label class="field">活動名稱<input v-model="form.title" type="text" required placeholder="例如：聖誕工作坊" /></label>
