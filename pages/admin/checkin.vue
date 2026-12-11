@@ -88,7 +88,7 @@ async function checkin() {
       <p class="meta">用手機鏡頭掃描參加者嘅 QR code，或者貼上 QR 內容即可簽到。門口專用精簡版：<NuxtLink to="/door">去門口簽到 →</NuxtLink></p>
 
       <div v-show="scanning" id="qr-reader" style="width:100%; border-radius:12px; overflow:hidden; margin-bottom:1rem;" />
-      <button v-if="!scanning" class="btn block" style="margin-bottom:.75rem" @click="startScan">📷 開鏡頭掃描 QR code</button>
+      <button v-if="!scanning" class="btn block" style="margin-bottom:.75rem" @click="startScan"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg> 開鏡頭掃描 QR code</button>
       <button v-else class="btn secondary block" style="margin-bottom:.75rem" @click="stopScan">停止掃描</button>
 
       <label class="field">
@@ -101,8 +101,8 @@ async function checkin() {
       <Transition name="toast"><p v-if="message" class="alert" :class="kind">{{ message }}</p></Transition>
 
       <div v-if="lastResult" style="border:1px solid var(--border);border-radius:12px;padding:1rem 1.25rem;margin-top:1rem;text-align:left">
-        <h2 style="margin:.1rem 0 .6rem;font-size:1.1rem">🎪 {{ lastResult.event?.title || '活動' }}</h2>
-        <p class="meta" style="margin:.15rem 0">🕐 {{ fmtDateTime(lastResult.event?.starts_at) }}<span v-if="lastResult.event?.location"> · 📍 {{ lastResult.event.location }}</span></p>
+        <h2 style="margin:.1rem 0 .6rem;font-size:1.1rem"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3 2 21h20L12 3z" /><path d="M12 12v9" /></svg> {{ lastResult.event?.title || '活動' }}</h2>
+        <p class="meta" style="margin:.15rem 0"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(lastResult.event?.starts_at) }}<span v-if="lastResult.event?.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ lastResult.event.location }}</span></p>
         <hr style="border:none;border-top:1px dashed var(--border);margin:.7rem 0" />
         <table style="border-collapse:collapse;font-size:.95rem">
           <tbody>
