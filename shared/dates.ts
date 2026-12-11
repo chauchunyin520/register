@@ -32,3 +32,16 @@ export function fmtDateTimeShort(iso: string | null | undefined): string {
     hour: '2-digit', minute: '2-digit', hour12: false
   })
 }
+
+// hkDayMonth: calendar badge parts for an event start in Hong Kong time,
+// e.g. { day: '22', month: '12月' }. Null when the time is missing/invalid.
+export function hkDayMonth(iso: string | null | undefined): { day: string, month: string } | null {
+  if (!iso) return null
+  const d = parseStored(iso)
+  if (isNaN(d.getTime())) return null
+  return {
+    day: d.toLocaleString('en-US', { timeZone: 'Asia/Hong_Kong', day: 'numeric' }),
+    // zh-HK numeric month already includes 月, e.g. '12月' — do not append it again.
+    month: d.toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', month: 'numeric' })
+  }
+}
