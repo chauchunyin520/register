@@ -2,6 +2,7 @@
 const { isAdmin, refreshAdmin } = useAdminState()
 const route = useRoute()
 const token = ref('')
+const showToken = ref(false)
 const { error, flashError } = useToast()
 const busy = ref(false)
 
@@ -41,7 +42,10 @@ async function login() {
       <form @submit.prevent="login">
         <label class="field">
           管理員 Token
-          <input v-model="token" type="password" autocomplete="current-password" placeholder="輸入管理員 Token" />
+          <span style="display:flex;gap:.5rem;align-items:center;margin-top:.4rem">
+            <input v-model="token" :type="showToken ? 'text' : 'password'" autocomplete="current-password" placeholder="輸入管理員 Token" style="flex:1;min-width:0;margin-top:0" />
+            <button type="button" class="btn secondary sm" @click="showToken = !showToken">{{ showToken ? '隱藏' : '顯示' }}</button>
+          </span>
         </label>
         <button type="submit" class="btn block" :disabled="busy || !token"><span v-if="busy" class="spinner"></span>{{ busy ? '登入緊…' : '登入' }}</button>
         <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
