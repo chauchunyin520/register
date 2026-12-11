@@ -51,8 +51,8 @@ function active(to: string) {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="admin-logout-modal-title">
+            <h2 id="admin-logout-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="showLogoutModal = false">取消</button>
