@@ -24,6 +24,10 @@ function openModal() {
 function closeModal() {
   showModal.value = false
   document.body.style.overflow = ''
+  // A duplicate message was already shown inside the modal; once the
+  // modal is closed the page returns to its original state (the
+  // registration button) instead of repeating the message below.
+  if (result.value?.duplicate) result.value = null
 }
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && showModal.value) closeModal()
