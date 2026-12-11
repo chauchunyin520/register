@@ -29,6 +29,11 @@ function closeModal() {
   // registration button) instead of repeating the message below.
   if (result.value?.duplicate) result.value = null
 }
+// From inside the registration modal, straight back to the event list.
+function goToList() {
+  closeModal()
+  navigateTo('/')
+}
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && showModal.value) closeModal()
 }
@@ -187,7 +192,10 @@ async function cancelRegistration() {
               </p>
               <p v-else class="alert warn" style="margin-top:1rem">你之前已用此電郵報名，已經喺候補名單。</p>
             </template>
-            <button type="button" class="btn secondary block" style="margin-top:.75rem" @click="closeModal">{{ result?.duplicate ? '關閉' : '取消' }}</button>
+            <div style="display:flex;gap:.75rem;margin-top:.75rem">
+              <button type="button" class="btn secondary block" style="flex:1" @click="closeModal">{{ result?.duplicate ? '關閉' : '取消' }}</button>
+              <button type="button" class="btn secondary block" style="flex:1" @click="goToList">返回活動列表</button>
+            </div>
           </div>
         </div>
       </Teleport>
