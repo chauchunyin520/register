@@ -11,6 +11,13 @@ async function logout() {
   isAdmin.value = false
   await navigateTo('/')
 }
+
+// Logout asks first, so a stray click never signs staff out mid-task.
+const showLogoutModal = ref(false)
+async function confirmLogout() {
+  showLogoutModal.value = false
+  await logout()
+}
 </script>
 
 <template>
@@ -21,7 +28,7 @@ async function logout() {
         <NuxtLink to="/">活動列表</NuxtLink>
         <template v-if="isAdmin">
           <NuxtLink to="/admin">管理後台</NuxtLink>
-          <a href="#" @click.prevent="logout">登出</a>
+          <a href="#" @click.prevent="showLogoutModal = true">登出</a>
         </template>
         <NuxtLink v-else to="/login">工作人員登入</NuxtLink>
         <a href="#" @click.prevent="cycleTheme" :title="`主題：${themeMode === 'auto' ? '跟隨系統' : themeMode === 'dark' ? '深色' : '淺色'}`" style="display:inline-flex;align-items:center">
@@ -36,4 +43,16 @@ async function logout() {
   <footer class="site-footer">
     <div class="inner">免費活動報名系統</div>
   </footer>
+  <Teleport to="body">
+    <div v-if="showLogoutModal" class="modal-overlay" @click.self="showLogoutModal = false">
+      <div class="modal-card" role="alertdialog" aria-modal="true">
+        <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+        <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+        <div style="display:flex;justify-content:flex-end;gap:.6rem">
+          <button class="btn secondary" @click="showLogoutModal = false">取消</button>
+          <button class="btn" @click="confirmLogout">登出</button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
