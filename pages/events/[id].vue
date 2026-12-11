@@ -17,6 +17,12 @@ const showForm = ref(false)
 const calendarUrl = computed(() => ev.value
   ? googleCalendarUrl({ title: ev.value.title, startsAt: ev.value.starts_at, location: ev.value.location, description: ev.value.description || '' })
   : '')
+// Seats taken, same as the homepage card, so the detail page shows the
+// same status and progress bar instead of only the button label.
+const pct = computed(() => {
+  if (!ev.value?.capacity) return 0
+  return Math.min(100, Math.round(((ev.value.capacity - ev.value.seatsLeft) / ev.value.capacity) * 100))
+})
 const email = ref('')
 const staffName = ref('')
 const groupName = ref('')
@@ -85,15 +91,22 @@ async function cancelRegistration() {
       <NuxtLink to="/" class="btn secondary block">返回活動列表</NuxtLink>
     </section>
     <section v-else class="panel wide">
-      <img v-if="ev?.poster_key" :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" :alt="ev.title" class="poster-banner" />
+      <div v-if="ev?.poster_key" class="poster-banner-wrap">
+        <img :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" alt="" class="poster-banner-bg" aria-hidden="true" />
+        <img :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" :alt="ev.title" class="poster-banner" />
+      </div>
       <h1>{{ ev?.title || '活動報名' }}</h1>
-      <p v-if="ev" class="meta">🕐 {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span></p>
+      <p v-if="ev" class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span></p>
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
       <p class="meta">免費活動 · 填妥以下資料，報名成功會即時出簽到 QR code</p>
+      <div v-if="ev" class="seats" :class="{ full: ev.seatsLeft === 0, low: ev.seatsLeft > 0 && ev.seatsLeft <= 10 }" style="margin-top:1rem;max-width:420px">
+        <span v-if="ev.seatsLeft > 0">剩餘名額：{{ ev.seatsLeft }} / {{ ev.capacity }}</span>
+        <span v-else>名額已滿，可加入候補</span>
+        <div class="bar"><i :style="{ width: pct + '%' }" /></div>
+      </div>
 
-      <div v-if="!result && !showForm" style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem">
-        <button type="button" class="btn" style="flex:1;min-width:150px" @click="showForm = true">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '立即報名' }}</button>
-        <NuxtLink to="/" class="btn" style="flex:1;min-width:150px;text-align:center;background:var(--surface);color:var(--text);border:1px solid var(--border);text-decoration:none">退出</NuxtLink>
+      <div v-if="!result && !showForm" style="margin-top:1.25rem">
+        <button type="button" class="btn block" @click="showForm = true">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '立即報名' }}</button>
       </div>
 
       <form v-if="!result && showForm" class="form-grid" @submit.prevent="register">
