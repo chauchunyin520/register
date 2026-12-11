@@ -161,7 +161,7 @@ async function resendEmail(r: any) {
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.created_at) }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.checked_in_at) }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">
-                  <button v-if="r.status !== 'cancelled'" type="button" class="btn secondary" style="padding:.3rem .7rem" :disabled="resendingId === r.id" @click="resendEmail(r)" title="重寄確認電郵（連 QR code）俾呢位參加者">{{ resendingId === r.id ? '寄緊…' : '✉️ 補發' }}</button>
+                  <button v-if="r.status !== 'cancelled'" type="button" class="btn secondary" style="padding:.3rem .7rem" :disabled="resendingId === r.id" @click="resendEmail(r)" title="重寄確認電郵（連 QR code）俾呢位參加者"><span v-if="resendingId === r.id">寄緊…</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></svg> 補發</span></button>
                   <span v-else style="color:var(--muted)">—</span>
                 </td>
               </tr>
