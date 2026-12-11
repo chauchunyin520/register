@@ -29,6 +29,42 @@ async function logout() {
   isAdmin.value = false
   await navigateTo('/')
 }
+
+// Dashboard counts, loaded client-side after mount (same pattern as the
+// live board): upcoming events, and today's expected / checked-in totals.
+const dashCounts = ref<{ upcoming: number, todayExpected: number, todayCheckedIn: number } | null>(null)
+
+// Calendar date (yyyy-MM-dd) of a datetime in Hong Kong time; null for an
+// invalid date so one corrupt starts_at never breaks the dashboard.
+function hkDate(d: string | number | Date): string | null {
+  const t = new Date(d)
+  if (isNaN(t.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+}
+
+onMounted(async () => {
+  try {
+    const events = await $fetch<any[]>('/api/admin/events')
+    const today = hkDate(Date.now())
+    if (!today) return
+    const upcoming = events.filter((e: any) => {
+      if (e.status === 'cancelled') return false
+      const d = hkDate(e.starts_at)
+      return !!d && d >= today
+    }).length
+    const todayEvents = events.filter((e: any) => e.status !== 'cancelled' && hkDate(e.starts_at) === today)
+    let todayExpected = 0
+    let todayCheckedIn = 0
+    for (const ev of todayEvents) {
+      const rows = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: ev.id } })
+      todayCheckedIn += rows.filter((r: any) => r.status === 'checked_in').length
+      todayExpected += rows.filter((r: any) => r.status === 'checked_in' || r.status === 'confirmed').length
+    }
+    dashCounts.value = { upcoming, todayExpected, todayCheckedIn }
+  } catch {
+    // Counts stay hidden if the load fails; the cards still work as links.
+  }
+})
 </script>
 
 <template>
@@ -51,11 +87,16 @@ async function logout() {
       <article class="event-card">
         <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3 2 21h20L12 3z" /><path d="M12 12v9" /></svg> 活動管理</h2>
         <p class="desc">新增活動、改時間地點名額同狀態、上載海報，全部喺呢度處理。</p>
+        <p v-if="dashCounts" class="dash-count">未開始活動：{{ dashCounts.upcoming }} 個</p>
+        <p v-else class="dash-count muted">載入中…</p>
         <NuxtLink class="btn" to="/admin/events">管理活動</NuxtLink>
       </article>
       <article class="event-card">
         <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="2" /><path d="M7.5 7.5a6 6 0 0 0 0 9" /><path d="M16.5 7.5a6 6 0 0 1 0 9" /><path d="M4.5 4.5a10 10 0 0 0 0 15" /><path d="M19.5 4.5a10 10 0 0 1 0 15" /></svg> 即時簽到情況</h2>
         <p class="desc">活動進行期間，睇已簽到、未到同出席率，每 10 秒自動更新。</p>
+        <p v-if="dashCounts && dashCounts.todayExpected > 0" class="dash-count">今日應到 {{ dashCounts.todayExpected }} 人 · 已簽到 {{ dashCounts.todayCheckedIn }} 人</p>
+        <p v-else-if="dashCounts" class="dash-count muted">今日冇活動</p>
+        <p v-else class="dash-count muted">載入中…</p>
         <NuxtLink class="btn" to="/admin/live">睇即時情況</NuxtLink>
       </article>
       <article class="event-card">
@@ -78,3 +119,8 @@ async function logout() {
     <p style="margin-top:1.5rem"><button class="btn secondary" @click="logout">登出</button></p>
   </main>
 </template>
+
+<style scoped>
+.dash-count { color: var(--brand); font-weight: 600; font-size: 1.05rem; margin: -.25rem 0 0; }
+.dash-count.muted { color: var(--muted); font-weight: 400; }
+</style>
