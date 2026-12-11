@@ -13,7 +13,26 @@ const loadFailed = computed(() => {
   const code = (evError.value as any)?.data?.statusCode ?? (evError.value as any)?.statusCode
   return code !== 404
 })
-const showForm = ref(false)
+const showModal = ref(false)
+const nameInput = ref<HTMLInputElement | null>(null)
+
+function openModal() {
+  showModal.value = true
+  document.body.style.overflow = 'hidden'
+  nextTick(() => nameInput.value?.focus())
+}
+function closeModal() {
+  showModal.value = false
+  document.body.style.overflow = ''
+}
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showModal.value) closeModal()
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+  document.body.style.overflow = ''
+})
 const calendarUrl = computed(() => ev.value
   ? googleCalendarUrl({ title: ev.value.title, startsAt: ev.value.starts_at, location: ev.value.location, description: ev.value.description || '' })
   : '')
@@ -44,6 +63,8 @@ async function register() {
     if (result.value.status === 'confirmed' && result.value.qrToken) {
       qrDataUrl.value = await QRCode.toDataURL(result.value.qrToken, { width: 260 })
     }
+    // Success: close the modal; the result and QR show on the page itself.
+    closeModal()
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '報名失敗，請再試一次')
   } finally {
@@ -105,46 +126,59 @@ async function cancelRegistration() {
         <div class="bar"><i :style="{ width: pct + '%' }" /></div>
       </div>
 
-      <div v-if="!result && !showForm" style="margin-top:1.25rem">
-        <button type="button" class="btn block" @click="showForm = true">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '立即報名' }}</button>
+      <div v-if="!result && !showModal" style="margin-top:1.25rem">
+        <button type="button" class="btn block" @click="openModal">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '立即報名' }}</button>
       </div>
 
-      <form v-if="!result && showForm" class="form-grid" @submit.prevent="register">
-        <label class="field">
-          同工姓名
-          <input v-model="staffName" type="text" required placeholder="請輸入姓名" autocomplete="name" />
-        </label>
-        <label class="field">
-          電郵地址
-          <input v-model="email" type="email" required placeholder="you@example.com" autocomplete="email" />
-        </label>
-        <label class="field">
-          組別名稱
-          <select v-model="groupName" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
-            <option value="" disabled>請選擇組別</option>
-            <option v-for="g in GROUPS" :key="g" :value="g">{{ g }}</option>
-          </select>
-        </label>
-        <label class="field">
-          單位代碼
-          <select v-model="unitCode" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
-            <option value="" disabled>請選擇單位代碼</option>
-            <option v-for="u in UNIT_CODES" :key="u" :value="u">{{ u }}</option>
-          </select>
-        </label>
-        <label class="field">
-          職系
-          <select v-model="grade" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
-            <option value="" disabled>請選擇職系</option>
-            <option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option>
-          </select>
-        </label>
-        <button type="submit" class="btn block" :disabled="sending">
-          <span v-if="sending" class="spinner"></span>{{ sending ? '提交緊…' : '提交報名（免費）' }}
-        </button>
-        <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
-        <p style="margin-top:.9rem"><a href="#" @click.prevent="showForm = false" style="color:var(--muted)">← 返回</a></p>
-      </form>
+      <Teleport to="body">
+        <div v-if="showModal && !result" class="modal-overlay" @click.self="closeModal">
+          <div class="modal-card wide" role="dialog" aria-modal="true" aria-label="報名表格">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem">
+              <div>
+                <h2 style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名' }}</h2>
+                <p class="meta" style="margin:0">{{ ev?.title }}</p>
+              </div>
+              <button type="button" class="modal-close" @click="closeModal" aria-label="關閉">×</button>
+            </div>
+            <form class="form-grid" style="margin-top:1rem" @submit.prevent="register">
+              <label class="field">
+                同工姓名
+                <input ref="nameInput" v-model="staffName" type="text" required placeholder="請輸入姓名" autocomplete="name" />
+              </label>
+              <label class="field">
+                電郵地址
+                <input v-model="email" type="email" required placeholder="you@example.com" autocomplete="email" />
+              </label>
+              <label class="field">
+                組別名稱
+                <select v-model="groupName" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+                  <option value="" disabled>請選擇組別</option>
+                  <option v-for="g in GROUPS" :key="g" :value="g">{{ g }}</option>
+                </select>
+              </label>
+              <label class="field">
+                單位代碼
+                <select v-model="unitCode" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+                  <option value="" disabled>請選擇單位代碼</option>
+                  <option v-for="u in UNIT_CODES" :key="u" :value="u">{{ u }}</option>
+                </select>
+              </label>
+              <label class="field">
+                職系
+                <select v-model="grade" required style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+                  <option value="" disabled>請選擇職系</option>
+                  <option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option>
+                </select>
+              </label>
+              <button type="submit" class="btn block" :disabled="sending">
+                <span v-if="sending" class="spinner"></span>{{ sending ? '提交緊…' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '提交報名（免費）') }}
+              </button>
+              <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+            </form>
+            <button type="button" class="btn secondary block" style="margin-top:.75rem" @click="closeModal">取消</button>
+          </div>
+        </div>
+      </Teleport>
 
       <template v-if="result">
         <p v-if="result.status === 'confirmed' && !result.duplicate" class="alert ok">
