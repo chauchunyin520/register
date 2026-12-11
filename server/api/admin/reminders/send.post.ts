@@ -25,6 +25,16 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
   }
   const now = Date.now()
+  // Expire stale claims: a run killed mid-flight (timeout, restart,
+  // deploy) leaves its claims behind with no record of the failure, and
+  // without this the affected (registration, rule) would never be
+  // retried — the claim would block every later run forever. Claims
+  // older than 2 hours are treated as abandoned and re-claimed. A
+  // normal run finishes in minutes, so 2 hours cannot catch a live run.
+  try {
+    const staleBefore = new Date(now - 2 * 60 * 60 * 1000).toISOString()
+    await db.prepare(`DELETE FROM event_reminders WHERE sent_at < ?`).bind(staleBefore).run()
+  } catch { /* best-effort: the cleanup must not break the run */ }
   // Request origin for the cancel link in the reminder email — same
   // pattern as the register endpoint, so it works on any deployment.
   const origin = getRequestURL(event).origin
