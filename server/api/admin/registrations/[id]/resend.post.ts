@@ -1,6 +1,7 @@
 import { getDB, requireAdmin, signToken } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { sendRegistrationEmail } from '../../../../utils/registration-mail'
+import { hkDay } from '../../../../utils/hk-date'
 
 // POST /api/admin/registrations/:id/resend  (admin only)
 // Re-sends the registration email the participant should have received:
@@ -22,6 +23,14 @@ export default defineEventHandler(async (event) => {
   // check-ins — the QR in the email would be refused at the door.
   if ((ev as any).status === 'cancelled' || (ev as any).archived || (ev as any).draft) {
     throw createError({ statusCode: 400, statusMessage: '此活動已取消、已歸檔或係草稿，唔可以補發電郵' })
+  }
+  // The event day has passed: the check-in time window would refuse the
+  // QR, so re-sending a confirmation would promise a check-in that can
+  // no longer happen. An invalid starts_at fails open, same as the
+  // check-in window.
+  const startMs = (ev as any).starts_at ? new Date((ev as any).starts_at).getTime() : NaN
+  if (!isNaN(startMs) && hkDay(startMs) < hkDay(Date.now())) {
+    throw createError({ statusCode: 400, statusMessage: '此活動已經結束，唔可以補發電郵' })
   }
 
   const config = useRuntimeConfig(event)
