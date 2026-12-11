@@ -132,9 +132,13 @@ async function cancelRegistration() {
         <img :src="`/api/events/${ev.id}/poster?k=${encodeURIComponent(ev.poster_key)}`" :alt="ev.title" class="poster-banner" />
       </div>
       <h1>{{ ev?.title || '活動報名' }}</h1>
-      <p v-if="ev" class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span></p>
+      <div v-if="ev" class="chips">
+        <span class="chip"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev.starts_at) }}</span>
+        <span v-if="ev.location" class="chip"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span>
+        <span class="chip">免費活動</span>
+      </div>
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
-      <p class="meta">免費活動 · 填妥以下資料，報名成功會即時出簽到 QR code</p>
+      <p class="meta">填妥以下資料，報名成功會即時出簽到 QR code</p>
       <div v-if="ev" class="seats" :class="{ full: ev.seatsLeft === 0, low: ev.seatsLeft > 0 && ev.seatsLeft <= 10 }" style="margin-top:1rem;max-width:420px">
         <span v-if="ev.seatsLeft > 0">剩餘名額：{{ ev.seatsLeft }} / {{ ev.capacity }}</span>
         <span v-else>名額已滿，可加入候補</span>
@@ -211,17 +215,17 @@ async function cancelRegistration() {
         <p v-if="result.status === 'confirmed' && result.duplicate" class="alert warn">
           你之前已用此電郵報名。請用第一次報名嗰陣收到嘅 QR code 簽到；搵唔到就聯絡工作人員。
         </p>
-        <p v-if="result.status === 'confirmed' && calendarUrl">
-          📅 <a :href="calendarUrl" target="_blank" rel="noopener">加入 Google 行事曆</a>
-        </p>
-        <p v-else-if="result.status === 'waitlisted' && !result.duplicate" class="alert warn">
+        <p v-if="result.status === 'waitlisted' && !result.duplicate" class="alert warn">
           ⏳ 名額已滿，你已加入候補名單，有空位會按次序自動補上。
         </p>
         <p v-if="result.duplicate && result.status === 'waitlisted'" class="alert warn">你之前已用此電郵報名，已經喺候補名單。</p>
 
         <div v-if="qrDataUrl" class="qr-box">
           <img :src="qrDataUrl" alt="簽到 QR code" />
-          <p style="margin:.6rem 0 0"><a :href="qrDataUrl" download="checkin-qr.png" class="btn secondary sm">下載 QR code</a></p>
+          <p style="margin:.6rem 0 0;display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap">
+            <a :href="qrDataUrl" download="checkin-qr.png" class="btn secondary sm">下載 QR code</a>
+            <a v-if="calendarUrl" :href="calendarUrl" target="_blank" rel="noopener" class="btn secondary sm"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg> 加入 Google 行事曆</a>
+          </p>
           <p style="margin:.6rem 0 0"><button type="button" class="token-toggle" @click="showToken = !showToken">{{ showToken ? '收起代碼 ▲' : '手動簽到用代碼（㩒嚟睇）' }}</button></p>
           <p v-if="showToken" class="token-text">{{ result.qrToken }}</p>
         </div>
