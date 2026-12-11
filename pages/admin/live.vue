@@ -87,7 +87,7 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
 <template>
   <main class="container">
     <section class="hero">
-      <h1>📡 即時簽到情況</h1>
+      <h1><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="2" /><path d="M7.5 7.5a6 6 0 0 0 0 9" /><path d="M16.5 7.5a6 6 0 0 1 0 9" /><path d="M4.5 4.5a10 10 0 0 0 0 15" /><path d="M19.5 4.5a10 10 0 0 1 0 15" /></svg> 即時簽到情況</h1>
       <p>每 10 秒自動更新<span v-if="liveUpdated"> · 最後更新 {{ liveUpdated }}</span>。活動進行期間開住呢頁就得。</p>
     </section>
     <section class="panel" style="max-width:none">
@@ -99,18 +99,18 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
         </select>
       </label>
       <template v-if="liveEventId">
-        <p v-if="liveEvent" class="meta"><span class="status-badge" :class="statusBadge[liveEvent.status] || ''">{{ statusLabel[liveEvent.status] || liveEvent.status }}</span><span v-if="liveEvent.archived" class="status-badge badge-archived" style="margin-left:.4rem">已歸檔</span><span v-if="liveEvent.draft" class="status-badge badge-draft" style="margin-left:.4rem">📝 草稿</span><span v-if="liveDayStatus(liveEvent) === 'upcoming'" class="status-badge badge-upcoming" style="margin-left:.4rem">未開始</span><span v-else-if="liveDayStatus(liveEvent) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="liveDayStatus(liveEvent) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 🕐 {{ fmtDateTime(liveEvent.starts_at) }}<span v-if="liveEvent.location"> · 📍 {{ liveEvent.location }}</span></p>
+        <p v-if="liveEvent" class="meta"><span class="status-badge" :class="statusBadge[liveEvent.status] || ''">{{ statusLabel[liveEvent.status] || liveEvent.status }}</span><span v-if="liveEvent.archived" class="status-badge badge-archived" style="margin-left:.4rem">已歸檔</span><span v-if="liveEvent.draft" class="status-badge badge-draft" style="margin-left:.4rem"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 草稿</span><span v-if="liveDayStatus(liveEvent) === 'upcoming'" class="status-badge badge-upcoming" style="margin-left:.4rem">未開始</span><span v-else-if="liveDayStatus(liveEvent) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="liveDayStatus(liveEvent) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(liveEvent.starts_at) }}<span v-if="liveEvent.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ liveEvent.location }}</span></p>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.1rem;margin:.5rem 0">
           <span>✅ 已簽到 <strong>{{ checkedIn.length }}</strong></span>
-          <span>🕐 未到 <strong>{{ pending.length }}</strong></span>
-          <span>👥 應到 <strong>{{ expected }}</strong></span>
+          <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> 未到 <strong>{{ pending.length }}</strong></span>
+          <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg> 應到 <strong>{{ expected }}</strong></span>
           <span>⏳ 候補 <strong>{{ waitlisted.length }}</strong></span>
-          <span>📊 出席率 <strong>{{ pct }}%</strong></span>
+          <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><line x1="12" y1="20" x2="12" y2="10" /><line x1="18" y1="20" x2="18" y2="4" /><line x1="6" y1="20" x2="6" y2="16" /></svg> 出席率 <strong>{{ pct }}%</strong></span>
         </div>
         <div class="seats" style="max-width:520px"><div class="bar" style="height:9px"><i :style="{ width: pct + '%' }" /></div></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.25rem;margin-top:1.1rem">
           <div>
-            <h3 style="margin:.2rem 0 .5rem;font-size:1rem">🆕 最近簽到</h3>
+            <h3 style="margin:.2rem 0 .5rem;font-size:1rem"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg> 最近簽到</h3>
             <p v-if="!recent.length" class="meta">暫時未有人簽到</p>
             <ul style="list-style:none;margin:0;padding:0">
               <li v-for="r in recent" :key="r.id" style="padding:.35rem 0;border-bottom:1px dashed var(--border)">
@@ -120,7 +120,7 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
             </ul>
           </div>
           <div>
-            <h3 style="margin:.2rem 0 .5rem;font-size:1rem">🕐 未到名單</h3>
+            <h3 style="margin:.2rem 0 .5rem;font-size:1rem"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> 未到名單</h3>
             <p v-if="!pending.length" class="meta">全部已簽到 🎉</p>
             <ul style="list-style:none;margin:0;padding:0">
               <li v-for="r in pending" :key="r.id" style="padding:.35rem 0;border-bottom:1px dashed var(--border)">
