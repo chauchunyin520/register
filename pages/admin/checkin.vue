@@ -74,6 +74,7 @@ async function checkin() {
     lastResult.value = null
     kind.value = 'err'
     message.value = `❌ ${e?.data?.statusMessage || '簽到失敗'}`
+    token.value = ''
   } finally {
     busy.value = false
   }
