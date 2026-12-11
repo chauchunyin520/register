@@ -66,6 +66,7 @@ const soundErr = () => { beep(196, 0.3) }
 
 // ---- 今日活動即時人數 ----
 const todayEvents = ref<any[]>([])
+const countsLoaded = ref(false)
 const counts = ref<Record<string, { checkedIn: number; expected: number; waitlisted: number; recent: any[] }>>({})
 const countsUpdated = ref('')
 let countsTimer: any = null
@@ -98,6 +99,7 @@ async function loadCounts() {
     }
     countsUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
   } catch (e: any) { kickToLogin(e) /* 保留上次數字 */ }
+  finally { countsLoaded.value = true }
 }
 
 // ---- 防瞌睡（Wake Lock） ----
@@ -174,6 +176,7 @@ async function checkin(fromCamera = false) {
       message.value = `⚠️ 之前已經簽到過`
       sessionRepeat.value++
       soundWarn()
+      token.value = ''
     } else {
       kind.value = 'ok'
       message.value = `✅ 簽到成功`
@@ -263,6 +266,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </section>
+      <p v-else-if="!countsLoaded" class="meta">載入緊…</p>
       <p v-else class="meta">今日無活動。</p>
 
       <div v-show="scanning" id="qr-reader" class="door-reader" />
@@ -298,8 +302,8 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true">
-            <h2 style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
+          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="door-logout-modal-title">
+            <h2 id="door-logout-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
               <button class="btn secondary" @click="showLogoutModal = false">取消</button>
