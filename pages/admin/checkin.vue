@@ -65,6 +65,7 @@ async function checkin() {
     if (r.alreadyCheckedIn) {
       kind.value = 'warn'
       message.value = `⚠️ ${r.staff_name || r.email} 之前已經簽到過`
+      token.value = ''
     } else {
       kind.value = 'ok'
       message.value = `✅ 簽到成功：${r.staff_name || r.email}`
@@ -83,7 +84,7 @@ async function checkin() {
 
 <template>
   <main class="container">
-    <NuxtLink to="/admin" class="back-link">← 返回管理後台</NuxtLink>
+    <NuxtLink to="/admin" class="btn secondary sm" style="margin-bottom:1rem">← 返回管理後台</NuxtLink>
     <section class="panel">
       <h1>工作人員簽到</h1>
       <p class="meta">用手機鏡頭掃描參加者嘅 QR code，或者貼上 QR 內容即可簽到。門口專用精簡版：<NuxtLink to="/door">去門口簽到 →</NuxtLink></p>
