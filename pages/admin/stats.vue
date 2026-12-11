@@ -48,7 +48,7 @@ onMounted(() => {
 <template>
   <main class="container">
     <section class="hero">
-      <h1>📊 參加者統計</h1>
+      <h1><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><line x1="12" y1="20" x2="12" y2="10" /><line x1="18" y1="20" x2="18" y2="4" /><line x1="6" y1="20" x2="6" y2="16" /></svg> 參加者統計</h1>
       <p>以已確認＋已簽到嘅參加者計，睇邊個組別、單位、職系嚟咗幾多人。</p>
     </section>
 
@@ -61,10 +61,10 @@ onMounted(() => {
     </label>
 
     <template v-if="eventId && !loading">
-      <p v-if="ev" class="meta">🕐 {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · 📍 {{ ev.location }}</span> · 名額 {{ ev.capacity }}</p>
+      <p v-if="ev" class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span> · 名額 {{ ev.capacity }}</p>
 
       <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.05rem;margin:.8rem 0 1.2rem">
-        <span>👥 參加者 <strong>{{ attending.length }}</strong></span>
+        <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg> 參加者 <strong>{{ attending.length }}</strong></span>
         <span>✅ 已簽到 <strong>{{ checkedIn.length }}</strong>（出席率 {{ attendanceRate }}%）</span>
         <span>⏳ 候補 <strong>{{ waitlisted.length }}</strong></span>
         <span>❌ 已取消 <strong>{{ cancelled.length }}</strong></span>
