@@ -20,13 +20,13 @@ function pct(e: any) {
   <main class="container">
     <section class="hero">
       <h1>活動報名</h1>
-      <p>揀一個活動，填電郵就完成報名，唔使註冊帳號。</p>
+      <p>揀一個活動，填寫資料就完成報名，唔使註冊帳號。</p>
       <p v-if="total > 0" class="meta" style="margin-top:.4rem">現正開放報名：{{ total }} 個活動</p>
     </section>
 
     <section class="steps" aria-label="報名流程">
       <div class="step"><span class="num">1</span><div><b>揀活動</b><span class="desc">揀一個想參加嘅活動</span></div></div>
-      <div class="step"><span class="num">2</span><div><b>填電郵</b><span class="desc">唔使註冊帳號，填電郵就完成報名</span></div></div>
+      <div class="step"><span class="num">2</span><div><b>填資料</b><span class="desc">唔使註冊帳號，填姓名、電郵同組別資料就完成報名</span></div></div>
       <div class="step"><span class="num">3</span><div><b>出示 QR 簽到</b><span class="desc">報名成功會出 QR code，活動當日出示簽到</span></div></div>
     </section>
 
