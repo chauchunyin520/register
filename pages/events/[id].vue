@@ -15,8 +15,12 @@ const loadFailed = computed(() => {
 })
 const showModal = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
+const modalCard = ref<HTMLElement | null>(null)
+// The element that opened the modal, so focus can go back to it on close.
+let triggerEl: HTMLElement | null = null
 
 function openModal() {
+  triggerEl = document.activeElement as HTMLElement | null
   showModal.value = true
   document.body.style.overflow = 'hidden'
   nextTick(() => nameInput.value?.focus())
@@ -28,6 +32,9 @@ function closeModal() {
   // modal is closed the page returns to its original state (the
   // registration button) instead of repeating the message below.
   if (result.value?.duplicate) result.value = null
+  // Return focus to whatever opened the modal, if it is still on the page.
+  if (triggerEl && document.contains(triggerEl)) triggerEl.focus()
+  triggerEl = null
 }
 // From inside the registration modal, straight back to the event list.
 function goToList() {
@@ -35,7 +42,22 @@ function goToList() {
   navigateTo('/')
 }
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && showModal.value) closeModal()
+  if (!showModal.value) return
+  if (e.key === 'Escape') { closeModal(); return }
+  // Focus trap: Tab cycles within the modal card instead of reaching
+  // the page behind it.
+  if (e.key === 'Tab') {
+    const card = modalCard.value
+    if (!card) return
+    const focusables = [...card.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
+    )].filter(el => !el.disabled && el.offsetParent !== null)
+    if (!focusables.length) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+  }
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => {
@@ -150,7 +172,7 @@ function reregister() {
         <span class="chip">免費活動</span>
       </div>
       <p v-if="ev?.description" class="meta">{{ ev.description }}</p>
-      <p class="meta">填妥以下資料，報名成功會即時出簽到 QR code</p>
+      <p class="meta">{{ ev && ev.seatsLeft === 0 ? '填妥以下資料，成功加入候補名單，有空位會按次序自動補上' : '填妥以下資料，報名成功會即時出簽到 QR code' }}</p>
       <div v-if="ev" class="seats" :class="{ full: ev.seatsLeft === 0, low: ev.seatsLeft > 0 && ev.seatsLeft <= 10 }" style="margin-top:1rem;max-width:420px">
         <span v-if="ev.seatsLeft > 0">剩餘名額：{{ ev.seatsLeft }} / {{ ev.capacity }}</span>
         <span v-else>名額已滿，可加入候補</span>
@@ -164,7 +186,7 @@ function reregister() {
       <Teleport to="body">
         <Transition name="modal-scale">
           <div v-if="showModal && (!result || result.duplicate)" class="modal-overlay modal-transition" @click.self="closeModal">
-          <div class="modal-card wide" role="dialog" aria-modal="true" :aria-label="result?.duplicate ? '已經報名' : '報名表格'">
+          <div ref="modalCard" class="modal-card wide" role="dialog" aria-modal="true" :aria-label="result?.duplicate ? '已經報名' : '報名表格'">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem">
               <div>
                 <h2 style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ result?.duplicate ? '已經報名' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名') }}</h2>
@@ -226,13 +248,9 @@ function reregister() {
         <p v-if="result.status === 'confirmed' && !result.duplicate" class="alert ok">
           ✅ 報名成功！請截圖保存以下 QR code，活動當日出示簽到。
         </p>
-        <p v-if="result.status === 'confirmed' && result.duplicate" class="alert warn">
-          你之前已用此電郵報名。請用第一次報名嗰陣收到嘅 QR code 簽到；搵唔到就聯絡工作人員。
-        </p>
         <p v-if="result.status === 'waitlisted' && !result.duplicate" class="alert warn">
           ⏳ 名額已滿，你已加入候補名單，有空位會按次序自動補上。
         </p>
-        <p v-if="result.duplicate && result.status === 'waitlisted'" class="alert warn">你之前已用此電郵報名，已經喺候補名單。</p>
 
         <div v-if="qrDataUrl" class="qr-box">
           <img :src="qrDataUrl" alt="簽到 QR code" />
