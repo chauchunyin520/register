@@ -115,7 +115,12 @@ function kickToLogin(e: any): boolean {
   return false
 }
 
+// Request sequencing: fast filter/page switches can land responses
+// out of order — a slow reply for the previous view must never
+// overwrite the current list. Only the latest load may write state.
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   try {
     // On the server (first load / refresh), $fetch does not forward the
     // browser's cookies by itself — pass the request cookie header
@@ -123,6 +128,7 @@ async function load() {
     // look logged-out and 401 (which kickToLogin must not act on).
     const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
     const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 }, headers })
+    if (seq !== loadSeq) return
     events.value = data.events
     total.value = data.total
     totalPages.value = data.totalPages
@@ -132,6 +138,7 @@ async function load() {
     reminderEnabled.value = data.reminderEnabled ?? false
     page.value = data.page
   } catch (e: any) {
+    if (seq !== loadSeq) return
     // On 401 the session is gone: go to login instead of leaving a stale
     // list on screen where every later action would fail with 401.
     if (!kickToLogin(e)) flashError(e?.data?.statusMessage || '載入活動失敗')
@@ -200,6 +207,7 @@ function onCreatePoster(e: Event) {
   createPosterFile.value = input.files?.[0] || null
 }
 async function create() {
+  if (busy.value) return
   busy.value = true
   try {
     const created: any = await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt), reminderHours: reminderEnabled.value ? toReminderHours(form.rem24, form.rem4) : undefined } })
@@ -320,10 +328,17 @@ const editReopenInvalid = computed(() => {
   return !isNaN(t) && t <= Date.now()
 })
 function startEdit(e: any) {
-  // Switching to another event would silently discard unsaved changes —
-  // ask first. (Re-opening the same event re-populates from the list,
-  // which is harmless when nothing was changed.)
-  if (editId.value && editId.value !== e.id && editDirty() && !confirm('你有未儲存嘅改動，轉去編輯另一個活動會丟失，確定？')) return
+  // Re-clicking 編輯設定 on the event already being edited must not
+  // silently reset the form: nothing changed → leave the panel exactly
+  // as it is; unsaved changes → ask before reloading discards them.
+  if (editId.value === e.id) {
+    if (!editDirty()) return
+    if (!confirm('你有未儲存嘅改動，重新載入呢個活動會丟失，確定？')) return
+  } else if (editId.value && editDirty() && !confirm('你有未儲存嘅改動，轉去編輯另一個活動會丟失，確定？')) {
+    // Switching to another event would silently discard unsaved
+    // changes — ask first.
+    return
+  }
   editId.value = e.id
   edit.title = e.title; edit.description = e.description || ''
   edit.startsAt = toLocalInput(e.starts_at); edit.location = e.location || ''
@@ -334,6 +349,9 @@ function startEdit(e: any) {
   editSnapshot.value = { title: edit.title, description: edit.description, startsAt: edit.startsAt, location: edit.location, capacity: edit.capacity, closesAt: edit.closesAt, status: edit.status, rem24: edit.rem24, rem4: edit.rem4 }
 }
 async function saveEdit() {
+  // Poster upload and save are mutually exclusive: the upload stamps
+  // updated_at, so a save in parallel would 409 on the optimistic lock.
+  if (busy.value || uploading.value) return
   busy.value = true
   try {
     // Backstop for the inline reopen check: a reopen whose effective
@@ -376,7 +394,7 @@ async function saveEdit() {
   } finally { busy.value = false }
 }
 async function confirmModal() {
-  if (!modal.value) return
+  if (!modal.value || busy.value) return
   const { type, event: e } = modal.value
   busy.value = true
   try {
@@ -420,6 +438,9 @@ async function confirmModal() {
 
 // --- poster upload (per edited event) ---
 const posterMsg = ref('')
+// The message belongs to one event: it only renders in that event's
+// edit panel, never in another event's panel opened meanwhile.
+const posterMsgEventId = ref('')
 let posterMsgTimer: any = null
 watch(posterMsg, (v) => {
   clearTimeout(posterMsgTimer)
@@ -429,12 +450,15 @@ const uploading = ref(false)
 async function uploadPoster(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file || !editId.value) return
-  posterMsg.value = ''; uploading.value = true
+  // Mutually exclusive with saving (see saveEdit): the upload stamps
+  // updated_at, so a parallel save would 409.
+  if (!file || !editId.value || uploading.value || busy.value) { input.value = ''; return }
+  const targetId = editId.value
+  posterMsg.value = ''; posterMsgEventId.value = targetId; uploading.value = true
   try {
     const fd = new FormData()
     fd.append('file', file)
-    await $fetch(`/api/admin/events/${editId.value}/poster`, { method: 'POST', body: fd })
+    await $fetch(`/api/admin/events/${targetId}/poster`, { method: 'POST', body: fd })
     posterMsg.value = '✅ 海報已上載'
     // The upload writes a new versioned R2 key, so the next load() gives
     // the list a new poster URL and every page shows the new image at once.
@@ -476,24 +500,24 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
             <p class="meta" style="margin:.2rem 0"><span class="status-badge" :class="statusBadge[e.status] || ''">{{ statusLabel[e.status] || e.status }}</span><span v-if="e.draft" class="status-badge badge-draft" style="margin-left:.4rem"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 草稿</span><span v-if="dayStatus(e) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="dayStatus(e) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · 已確認 {{ e.taken }} / {{ e.capacity }}<span v-if="e.waitlisted"> · 候補 {{ e.waitlisted }}</span><span v-if="reminderLabel(e)"> · {{ reminderLabel(e) }}</span></p>
           </div>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-            <button class="btn secondary sm" :disabled="busy" @click="startEdit(e)">編輯設定</button>
-            <button class="btn secondary sm" :disabled="busy" @click="openDuplicate(e)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 複製活動</button>
-            <button v-if="archivedEnabled" class="btn secondary sm" :disabled="busy" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
-            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy" @click="askDraft(e)"><span v-if="e.draft"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 11l18-5v12L3 13v-2z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></svg> 發布</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 設為草稿</span></button>
-            <button class="btn secondary sm" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
+            <button class="btn secondary sm" :disabled="busy || uploading" @click="startEdit(e)">編輯設定</button>
+            <button class="btn secondary sm" :disabled="busy || uploading" @click="openDuplicate(e)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 複製活動</button>
+            <button v-if="archivedEnabled" class="btn secondary sm" :disabled="busy || uploading" @click="e.archived ? setArchived(e, false) : modal = { type: 'archive', event: e }">{{ e.archived ? '取消歸檔' : '歸檔' }}</button>
+            <button v-if="draftEnabled" class="btn secondary sm" :disabled="busy || uploading" @click="askDraft(e)"><span v-if="e.draft"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 11l18-5v12L3 13v-2z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></svg> 發布</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 設為草稿</span></button>
+            <button class="btn secondary sm" :class="{ 'is-locked': (e.registrations ?? 0) > 0 }" :disabled="busy || uploading || (e.registrations ?? 0) > 0" :title="(e.registrations ?? 0) > 0 ? `已有 ${e.registrations} 個報名，唔可以刪除；請改用「已取消」狀態` : ''" @click="modal = { type: 'delete', event: e }">刪除</button>
           </div>
         </div>
 
         <form v-if="editId === e.id" style="margin-top:1rem;border-top:1px dashed var(--border);padding-top:1rem" @submit.prevent="saveEdit">
-          <label class="field">活動名稱<input v-model="edit.title" type="text" required /></label>
-          <label class="field">簡介<input v-model="edit.description" type="text" /></label>
-          <label class="field">開始時間<input v-model="edit.startsAt" type="datetime-local" required /></label>
-          <label class="field">地點<input v-model="edit.location" type="text" /></label>
-          <label class="field">名額上限<input v-model.number="edit.capacity" type="number" min="1" required /></label>
-          <label class="field">報名截止時間<input v-model="edit.closesAt" type="datetime-local" /></label>
+          <label class="field">活動名稱<input v-model="edit.title" type="text" required :disabled="busy || uploading" /></label>
+          <label class="field">簡介<input v-model="edit.description" type="text" :disabled="busy || uploading" /></label>
+          <label class="field">開始時間<input v-model="edit.startsAt" type="datetime-local" required :disabled="busy || uploading" /></label>
+          <label class="field">地點<input v-model="edit.location" type="text" :disabled="busy || uploading" /></label>
+          <label class="field">名額上限<input v-model.number="edit.capacity" type="number" min="1" required :disabled="busy || uploading" /></label>
+          <label class="field">報名截止時間<input v-model="edit.closesAt" type="datetime-local" :disabled="busy || uploading" /></label>
           <p v-if="editTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
           <label class="field">狀態
-            <select v-model="edit.status" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
+            <select v-model="edit.status" :disabled="busy || uploading" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
               <option value="open">開放報名</option>
               <option value="closed">已截止（唔再收報名）</option>
               <option value="cancelled">已取消</option>
@@ -502,19 +526,19 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <p v-if="editReopenInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間已過，要延長截止時間或開始時間先可以重新開放報名</p>
           <label v-if="reminderEnabled" class="field">活動前提醒（開場前幾耐寄提醒信）
             <span style="display:flex;gap:1rem;align-items:center;margin-top:.4rem;font-weight:400">
-              <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem24" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
-              <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem4" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 4 小時前</label>
+              <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem24" type="checkbox" :disabled="busy || uploading" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
+              <label style="display:flex;align-items:center;gap:.4rem"><input v-model="edit.rem4" type="checkbox" :disabled="busy || uploading" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 4 小時前</label>
               <span style="color:var(--muted)">（兩個都唔揀 = 唔寄提醒）</span>
             </span>
           </label>
           <p v-else class="meta">提醒個人化設定需要先執行 migration 0008（檔案喺 migrations/0008_reminder_settings.sql）。</p>
           <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB）
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading" @change="uploadPoster" />
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading || busy" @change="uploadPoster" />
           </label>
-          <Transition name="toast"><p v-if="posterMsg" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
+          <Transition name="toast"><p v-if="posterMsg && posterMsgEventId === e.id" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
           <div style="display:flex;gap:.5rem">
-            <button type="submit" class="btn" :disabled="busy || editTimesInvalid || editReopenInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
-            <button type="button" class="btn secondary" @click="collapseEdit">收起</button>
+            <button type="submit" class="btn" :disabled="busy || uploading || editTimesInvalid || editReopenInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
+            <button type="button" class="btn secondary" :disabled="busy || uploading" @click="collapseEdit">收起</button>
           </div>
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
         </form>
@@ -529,22 +553,22 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
     <section class="panel" style="max-width:760px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
         <h1 style="font-size:1.2rem;margin:0"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M5 12h14" /></svg> 新增活動</h1>
-        <button type="button" class="btn secondary" @click="toggleCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
+        <button type="button" class="btn secondary" :disabled="busy" @click="toggleCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
       </div>
       <form v-if="showCreate" @submit.prevent="create" style="margin-top:1rem">
-        <label class="field">活動名稱<input v-model="form.title" type="text" required placeholder="例如：聖誕工作坊" /></label>
-        <label class="field">簡介<input v-model="form.description" type="text" placeholder="一句介紹（可留空）" /></label>
-        <label class="field">開始時間<input v-model="form.startsAt" type="datetime-local" required /></label>
-        <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" /></label>
-        <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required /></label>
-        <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
+        <label class="field">活動名稱<input v-model="form.title" type="text" required placeholder="例如：聖誕工作坊" :disabled="busy" /></label>
+        <label class="field">簡介<input v-model="form.description" type="text" placeholder="一句介紹（可留空）" :disabled="busy" /></label>
+        <label class="field">開始時間<input v-model="form.startsAt" type="datetime-local" required :disabled="busy" /></label>
+        <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" :disabled="busy" /></label>
+        <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required :disabled="busy" /></label>
+        <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" :disabled="busy" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
         <p v-if="createTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
-        <label v-if="draftEnabled" class="field" style="display:flex;align-items:center;gap:.5rem"><input v-model="form.draft" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 儲存為草稿（唔即時開放報名，準備好之後撳「發布」）</label>
+        <label v-if="draftEnabled" class="field" style="display:flex;align-items:center;gap:.5rem"><input v-model="form.draft" type="checkbox" :disabled="busy" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 儲存為草稿（唔即時開放報名，準備好之後撳「發布」）</label>
         <p v-else class="meta">草稿功能需要先執行 migration 0007（檔案喺 migrations/0007_draft.sql），執行之後呢度會多個「儲存為草稿」選項。</p>
         <label v-if="reminderEnabled" class="field">活動前提醒（開場前幾耐寄提醒信）
           <span style="display:flex;gap:1rem;align-items:center;margin-top:.4rem;font-weight:400">
-            <label style="display:flex;align-items:center;gap:.4rem"><input v-model="form.rem24" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
-            <label style="display:flex;align-items:center;gap:.4rem"><input v-model="form.rem4" type="checkbox" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 4 小時前</label>
+            <label style="display:flex;align-items:center;gap:.4rem"><input v-model="form.rem24" type="checkbox" :disabled="busy" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 24 小時前</label>
+            <label style="display:flex;align-items:center;gap:.4rem"><input v-model="form.rem4" type="checkbox" :disabled="busy" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 4 小時前</label>
             <span style="color:var(--muted)">（兩個都唔揀 = 唔寄提醒）</span>
           </span>
         </label>
