@@ -1,4 +1,4 @@
-import { getDB, getKV, requireAdmin } from './cloudflare'
+import { getDB, getKV, invalidateEventsListCache, requireAdmin } from './cloudflare'
 import { logAdmin } from './audit'
 import { normalizeReminderHours, hasReminderHoursColumn } from './reminders'
 
@@ -105,8 +105,7 @@ export const adminListEvents = async (event: any) => {
     // The auto-close changed statuses, so the cached public list is
     // stale: drop it, or the closed event keeps showing for up to 60s.
     if (res?.meta?.changes) {
-      const kv = getKV(event)
-      if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+      await invalidateEventsListCache(getKV(event))
     }
   } catch { /* best-effort */ }
   const query = getQuery(event)
@@ -277,8 +276,7 @@ export const adminCreateEvent = async (event: any) => {
   }
   // A new event changes the public list, so drop the cached list —
   // otherwise GET /api/events would keep showing the old list for up to 60s.
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
   await logAdmin(db, 'event_create', 'event', id, wantDraft ? `${title}（草稿）` : title)
   return { id, draft: wantDraft }
 }
