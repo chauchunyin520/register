@@ -2,7 +2,10 @@
 // Each event stores its reminder times as a JSON array of hours before
 // the start, e.g. '[24]' or '[24,4]'; '[]' means no reminders.
 // Sends are tracked per registration per rule in event_reminders
-// (registration_id, kind '24h'/'4h', sent_at).
+// (registration_id, kind '24h'/'4h', sent_at). Since migration 0010 a
+// row also carries sent: 0 while the claim is in flight, 1 once the
+// email has gone out — the stale-claim cleanup must only expire
+// sent = 0 rows, or a sent reminder would be sent again.
 
 // The hours an event wants reminders for. Anything missing, unparsable
 // or empty falls back to [24] — the behaviour before personalisation,
@@ -63,6 +66,18 @@ export async function hasReminderHoursColumn(db: any) {
 export async function hasEventRemindersTable(db: any) {
   const row: any = await db.prepare(
     `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'event_reminders'`
+  ).first()
+  return (row?.n ?? 0) > 0
+}
+
+// Migration 0010 adds event_reminders.sent (0 = claim in flight,
+// 1 = email sent). Before it runs, the reminder endpoint skips the
+// stale-claim cleanup entirely: without the marker it cannot tell a
+// stranded claim from a sent reminder, and expiring a sent row would
+// send the reminder again.
+export async function hasReminderSentColumn(db: any) {
+  const row: any = await db.prepare(
+    `SELECT count(*) AS n FROM pragma_table_info('event_reminders') WHERE name = 'sent'`
   ).first()
   return (row?.n ?? 0) > 0
 }
