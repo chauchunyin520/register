@@ -1,4 +1,4 @@
-import { getDB, getKV, requireAdmin, signToken } from '../../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, requireAdmin, signToken } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { validateEventTimes, hasUpdatedAtColumn } from '../../../../utils/events_admin'
 import { normalizeReminderHours, hasReminderHoursColumn, hasEventRemindersTable } from '../../../../utils/reminders'
@@ -28,11 +28,26 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' })
   }
 
+  // title / description / location, when provided, must be strings.
+  // String(null) would otherwise store the literal text "null" as the
+  // event name. The create endpoint treats null as empty (and rejects
+  // an empty title); here a provided non-string is a client bug, so
+  // reject it outright instead of guessing what was meant.
+  if (body?.title !== undefined && typeof body.title !== 'string') {
+    throw createError({ statusCode: 400, statusMessage: '活動名稱格式唔正確' })
+  }
+  if (body?.description !== undefined && typeof body.description !== 'string') {
+    throw createError({ statusCode: 400, statusMessage: '活動簡介格式唔正確' })
+  }
+  if (body?.location !== undefined && typeof body.location !== 'string') {
+    throw createError({ statusCode: 400, statusMessage: '地點格式唔正確' })
+  }
+
   const next = {
-    title: body?.title !== undefined ? String(body.title).trim() : ev.title,
-    description: body?.description !== undefined ? (String(body.description).trim() || null) : ev.description,
+    title: body?.title !== undefined ? body.title.trim() : ev.title,
+    description: body?.description !== undefined ? (body.description.trim() || null) : ev.description,
     starts_at: ev.starts_at,
-    location: body?.location !== undefined ? (String(body.location).trim() || null) : ev.location,
+    location: body?.location !== undefined ? (body.location.trim() || null) : ev.location,
     capacity: ev.capacity,
     closes_at: ev.closes_at,
     status: ev.status
@@ -107,12 +122,34 @@ export default defineEventHandler(async (event) => {
   }
 
   const nowIso = new Date().toISOString()
-  const setCols = 'title = ?, description = ?, starts_at = ?, location = ?, capacity = ?, closes_at = ?, status = ?'
-  const setArgs: any[] = [next.title, next.description, next.starts_at, next.location, next.capacity, next.closes_at, next.status]
+  // Only SET the fields the body actually provided. Writing the
+  // read-time values back for the rest would silently overwrite a
+  // concurrent edit to those fields whenever no optimistic lock is
+  // in play (no updatedAt sent, or a pre-0009 row with NULL) — the
+  // lock only protects callers who send it. `next` above is still
+  // the merged view used for validation, the promotion gate and the
+  // response.
+  const setCols: string[] = []
+  const setArgs: any[] = []
+  const provided: [string, any][] = [
+    ...(body?.title !== undefined ? [['title', next.title]] as [string, any][] : []),
+    ...(body?.description !== undefined ? [['description', next.description]] as [string, any][] : []),
+    ...(body?.startsAt !== undefined ? [['starts_at', next.starts_at]] as [string, any][] : []),
+    ...(body?.location !== undefined ? [['location', next.location]] as [string, any][] : []),
+    ...(body?.capacity !== undefined ? [['capacity', next.capacity]] as [string, any][] : []),
+    ...(body?.closesAt !== undefined ? [['closes_at', next.closes_at]] as [string, any][] : []),
+    ...(body?.status !== undefined ? [['status', next.status]] as [string, any][] : [])
+  ]
+  for (const [col, value] of provided) {
+    setCols.push(`${col} = ?`)
+    setArgs.push(value)
+  }
   if (reminderHoursSql !== null) {
+    setCols.push('reminder_hours = ?')
     setArgs.push(reminderHoursSql)
   }
   if (updatedAtEnabled) {
+    setCols.push('updated_at = ?')
     setArgs.push(nowIso)
   }
   // Close the TOCTOU gap: the updatedAt check above and this write are
@@ -132,9 +169,15 @@ export default defineEventHandler(async (event) => {
   // the live count still fitting. Only then — a title-only edit on an
   // event that is somehow already over capacity must still save.
   const capacityInBody = body?.capacity !== undefined
-  const upd = await db.prepare(
-    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''}${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE id = ?${lockInPlay ? ' AND updated_at IS ?' : ''}${capacityInBody ? ` AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) <= ?` : ''}`
-  ).bind(...setArgs, id, ...(lockInPlay ? [(ev as any).updated_at ?? null] : []), ...(capacityInBody ? [id, next.capacity] : [])).run()
+  // setCols can only be empty when the body provided nothing, no
+  // reminder change was asked for and migration 0009 has not run —
+  // in which case neither the lock nor the capacity condition can be
+  // in play either, so skipping the write is a plain no-op.
+  const upd = setCols.length
+    ? await db.prepare(
+        `UPDATE events SET ${setCols.join(', ')} WHERE id = ?${lockInPlay ? ' AND updated_at IS ?' : ''}${capacityInBody ? ` AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) <= ?` : ''}`
+      ).bind(...setArgs, id, ...(lockInPlay ? [(ev as any).updated_at ?? null] : []), ...(capacityInBody ? [id, next.capacity] : [])).run()
+    : { meta: { changes: 1 } }
   if (!upd?.meta?.changes && (lockInPlay || capacityInBody)) {
     // 0 rows: work out which condition refused the write so the admin
     // gets the right message — 409 for a stale lock (refresh and
@@ -267,7 +310,6 @@ export default defineEventHandler(async (event) => {
     } catch { /* best-effort: promotion must not break the PATCH response */ }
   }
 
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
   return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}), ...(updatedAtEnabled ? { updated_at: nowIso } : {}), promoted }
 })
