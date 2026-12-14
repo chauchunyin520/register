@@ -7,6 +7,9 @@ const selectedId = ref('')
 const rows = ref<any[]>([])
 const { notice, error, flashNotice, flashError } = useToast()
 const loading = ref(false)
+// A real load failure gets its own error state with a retry; toast
+// errors (status change, resend) must not hide the whole table.
+const loadFailed = ref(false)
 const resendingId = ref('')
 
 const statusLabel: Record<string, string> = {
@@ -23,13 +26,14 @@ async function load() {
   const seq = ++loadSeq
   page.value = 1
   loading.value = true
+  loadFailed.value = false
   try {
     const data = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: selectedId.value } })
     if (seq !== loadSeq) return
     rows.value = data
   } catch (e: any) {
     if (seq !== loadSeq) return
-    flashError(e?.data?.statusMessage || '載入失敗')
+    loadFailed.value = true
     rows.value = []
   } finally {
     if (seq === loadSeq) loading.value = false
@@ -123,10 +127,11 @@ async function resendEmail(r: any) {
       </label>
 
       <p v-if="loading" class="meta">載入緊…</p>
-      <Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition>
-      <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+      <div aria-live="polite"><Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition></div>
+      <div aria-live="polite"><Transition name="toast"><p v-if="error" class="alert err" role="alert">{{ error }}</p></Transition></div>
 
-      <template v-if="selectedId && !loading && !error">
+      <p v-if="selectedId && !loading && loadFailed" class="alert err" role="alert">⚠️ 報名名單載入失敗，唔代表呢個活動無人報名。 <button type="button" class="btn secondary sm" @click="load">再試一次</button></p>
+      <template v-else-if="selectedId && !loading">
         <p class="meta">共 {{ rows.length }} 個報名 · 確認名單 {{ confirmedCount }} 人 · <a :href="csvUrl">下載 CSV</a> · <a :href="checkinsCsvUrl">下載簽到記錄 CSV</a> · <NuxtLink :to="`/admin/print?eventId=${selectedId}`" target="_blank">確認名單／下載 PDF</NuxtLink></p>
         <label class="field" style="margin:.6rem 0 0">
           搜尋
@@ -134,7 +139,7 @@ async function resendEmail(r: any) {
         </label>
         <p class="meta" style="margin:.6rem 0 0">顯示 {{ searchedRows.length ? (Math.min(page, pageCount) - 1) * PAGE_SIZE + 1 : 0 }}–{{ Math.min(searchedRows.length, Math.min(page, pageCount) * PAGE_SIZE) }} 個，共 {{ searchedRows.length }} 個<span v-if="search.trim()">（已篩選）</span></p>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem">
-          <button v-for="f in [{k:'all',label:'全部'},{k:'confirmed',label:'已確認'},{k:'checked_in',label:'已簽到'},{k:'waitlisted',label:'候補'},{k:'cancelled',label:'已取消'}]" :key="f.k" type="button"
+          <button v-for="f in [{k:'all',label:'全部'},{k:'confirmed',label:'已確認'},{k:'checked_in',label:'已簽到'},{k:'waitlisted',label:'候補'},{k:'cancelled',label:'已取消'}]" :key="f.k" type="button" :aria-pressed="filter === f.k"
             @click="filter = f.k"
             :style="`padding:.4rem .9rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${filter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:var(--surface)'}`">
             {{ f.label }}（{{ counts[f.k] || 0 }}）
@@ -170,7 +175,7 @@ async function resendEmail(r: any) {
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.created_at) }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">{{ fmtDateTimeShort(r.checked_in_at) }}</td>
                 <td style="border:1px solid var(--border);padding:.45rem .6rem">
-                  <button v-if="r.status !== 'cancelled'" type="button" class="btn secondary" style="padding:.3rem .7rem" :disabled="resendingId === r.id" @click="resendEmail(r)" title="重寄確認電郵（連 QR code）俾呢位參加者"><span v-if="resendingId === r.id">寄緊…</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></svg> 補發</span></button>
+                  <button v-if="r.status !== 'cancelled'" type="button" class="btn secondary" style="padding:.3rem .7rem" :class="{ 'is-busy': resendingId === r.id }" :disabled="resendingId === r.id" @click="resendEmail(r)" title="重寄確認電郵（連 QR code）俾呢位參加者"><span v-if="resendingId === r.id">寄緊…</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></svg> 補發</span></button>
                   <span v-else style="color:var(--muted)">—</span>
                 </td>
               </tr>
