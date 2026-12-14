@@ -125,11 +125,41 @@ export default defineEventHandler(async (event) => {
   // plain write applies, as before. Pre-0009 the lock is skipped
   // entirely. `IS ?` matches both NULL and string old values.
   const lockInPlay = updatedAtEnabled && typeof body?.updatedAt === 'string' && body.updatedAt.trim() !== ''
+  // Same TOCTOU shape for capacity: the shrink check above counted the
+  // seats, but a registration landing between that count and this
+  // write could push the confirmed count past the new capacity. When
+  // the body carries a capacity, the write itself is conditional on
+  // the live count still fitting. Only then — a title-only edit on an
+  // event that is somehow already over capacity must still save.
+  const capacityInBody = body?.capacity !== undefined
   const upd = await db.prepare(
-    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''}${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE id = ?${lockInPlay ? ' AND updated_at IS ?' : ''}`
-  ).bind(...setArgs, id, ...(lockInPlay ? [(ev as any).updated_at ?? null] : [])).run()
-  if (lockInPlay && !upd?.meta?.changes) {
-    throw createError({ statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' })
+    `UPDATE events SET ${setCols}${reminderHoursSql !== null ? ', reminder_hours = ?' : ''}${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE id = ?${lockInPlay ? ' AND updated_at IS ?' : ''}${capacityInBody ? ` AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) <= ?` : ''}`
+  ).bind(...setArgs, id, ...(lockInPlay ? [(ev as any).updated_at ?? null] : []), ...(capacityInBody ? [id, next.capacity] : [])).run()
+  if (!upd?.meta?.changes && (lockInPlay || capacityInBody)) {
+    // 0 rows: work out which condition refused the write so the admin
+    // gets the right message — 409 for a stale lock (refresh and
+    // retry), 400 when the seats no longer fit the new capacity. The
+    // lock is reported first: after refreshing, the admin sees the
+    // current settings and seat count together.
+    const current = await db.prepare('SELECT * FROM events WHERE id = ?').bind(id).first()
+    if (!current) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+    if (lockInPlay && (current as any).updated_at !== ((ev as any).updated_at ?? null)) {
+      throw createError({ statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' })
+    }
+    if (capacityInBody) {
+      const row = await db.prepare(
+        `SELECT COUNT(*) AS n FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')`
+      ).bind(id).first()
+      if ((row?.n ?? 0) > next.capacity) {
+        throw createError({ statusCode: 400, statusMessage: `名額唔可以細過已確認人數（${row.n}）` })
+      }
+    }
+    // Neither condition explains it (the row changed and changed back
+    // between the write and the re-read): report a conflict when a
+    // lock was in play, else the capacity message.
+    throw createError(lockInPlay
+      ? { statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' }
+      : { statusCode: 400, statusMessage: '名額唔可以細過已確認人數' })
   }
   await logAdmin(db, 'event_update', 'event', id, next.title)
 
@@ -172,7 +202,8 @@ export default defineEventHandler(async (event) => {
       const promotable = next.status !== 'cancelled' && !(ev as any).archived && !(ev as any).draft && dayNotPassed
       if (promotable && freeSeats > 0) {
         const config = useRuntimeConfig(event)
-        while (promoted.length < freeSeats) {
+        let seatsFull = false
+        while (promoted.length < freeSeats && !seatsFull) {
           let claimed: any = null
           // Two concurrent updates can pick the same waitlisted person.
           // The conditional UPDATE makes only one of them win; the loser
@@ -185,12 +216,24 @@ export default defineEventHandler(async (event) => {
             // Atomic seat claim, same as the manual promotion: the
             // UPDATE only lands while a seat is still free, so two
             // concurrent capacity increases cannot promote more people
-            // than the new seats.
+            // than the new seats. Capacity is read live from the
+            // events table — a concurrent shrink must take effect at
+            // once, not after this loop finishes.
             const done = await db.prepare(
               `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'
-               AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
-            ).bind(nextInLine.id, id, next.capacity).run()
-            if (!done.meta?.changes) continue // someone else took them, or the seats filled up; try the next one
+               AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in'))
+                   < (SELECT capacity FROM events WHERE id = ?)`
+            ).bind(nextInLine.id, id, id).run()
+            if (!done.meta?.changes) {
+              // Distinguish the two causes, same as the cancel and
+              // admin-PATCH auto-promotions: candidate still waitlisted
+              // means the seats filled up under us — stop entirely.
+              // Status changed means someone else took them — try the
+              // next person in line.
+              const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(nextInLine.id).first()
+              if (current && String((current as any).status) === 'waitlisted') { seatsFull = true; break }
+              continue
+            }
             claimed = nextInLine
             break
           }
