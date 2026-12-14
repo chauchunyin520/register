@@ -2,7 +2,7 @@ import { getDB, requireAdmin, signToken } from '../../../utils/cloudflare'
 import { sendMail } from '../../../utils/mail'
 import { logAdmin } from '../../../utils/audit'
 import { buildReminderEmail } from '../../../utils/reminder-mail'
-import { parseReminderHours, reminderKind, hasEventRemindersTable } from '../../../utils/reminders'
+import { parseReminderHours, reminderKind, hasEventRemindersTable, hasReminderSentColumn } from '../../../utils/reminders'
 
 // POST /api/admin/reminders/send (admin only)
 // Sends reminders to confirmed registrations, per event and per rule.
@@ -12,7 +12,10 @@ import { parseReminderHours, reminderKind, hasEventRemindersTable } from '../../
 // once per registration per rule: the send is recorded in event_reminders
 // first (atomic claim), so two overlapping runs cannot send the same
 // reminder twice, and a failed send releases the claim so a later run
-// can retry. Designed to be called every hour (Worker cron); pressing
+// can retry. Since migration 0010 the claim row carries sent = 0 while
+// in flight and is marked sent = 1 once the email has gone out, so the
+// stale-claim cleanup below can expire stranded claims without ever
+// touching a sent reminder. Designed to be called every hour (Worker cron); pressing
 // the dashboard button any time works the same way.
 // Archived and draft events never send reminders — same rule as
 // promotion and resend.
@@ -25,16 +28,27 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
   }
   const now = Date.now()
+  // Migration 0010 adds event_reminders.sent. Until it has run, skip
+  // the stale-claim cleanup and the sent marking entirely: without
+  // the marker a stranded claim cannot be told apart from a sent
+  // reminder, and expiring a sent row would send the reminder again
+  // (the bug this guard exists to prevent). Stranded claims simply
+  // wait for the migration; no reminder is ever duplicated.
+  const sentColumn = await hasReminderSentColumn(db)
   // Expire stale claims: a run killed mid-flight (timeout, restart,
   // deploy) leaves its claims behind with no record of the failure, and
   // without this the affected (registration, rule) would never be
-  // retried — the claim would block every later run forever. Claims
-  // older than 2 hours are treated as abandoned and re-claimed. A
-  // normal run finishes in minutes, so 2 hours cannot catch a live run.
-  try {
-    const staleBefore = new Date(now - 2 * 60 * 60 * 1000).toISOString()
-    await db.prepare(`DELETE FROM event_reminders WHERE sent_at < ?`).bind(staleBefore).run()
-  } catch { /* best-effort: the cleanup must not break the run */ }
+  // retried — the claim would block every later run forever. Only
+  // in-flight claims (sent = 0) older than 2 hours are treated as
+  // abandoned and re-claimed; a sent reminder (sent = 1) never
+  // expires. A normal run finishes in minutes, so 2 hours cannot
+  // catch a live run.
+  if (sentColumn) {
+    try {
+      const staleBefore = new Date(now - 2 * 60 * 60 * 1000).toISOString()
+      await db.prepare(`DELETE FROM event_reminders WHERE sent = 0 AND sent_at < ?`).bind(staleBefore).run()
+    } catch { /* best-effort: the cleanup must not break the run */ }
+  }
   // Request origin for the cancel link in the reminder email — same
   // pattern as the register endpoint, so it works on any deployment.
   const origin = getRequestURL(event).origin
@@ -105,12 +119,20 @@ export default defineEventHandler(async (event) => {
           let didClaim = false
           try {
             // Claim this (registration, rule) first (atomic): only the run
-            // whose INSERT lands owns this reminder.
-            const ins = await db.prepare(
-              `INSERT INTO event_reminders (registration_id, kind, sent_at)
-               SELECT ?, ?, ? WHERE NOT EXISTS
-               (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
-            ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+            // whose INSERT lands owns this reminder. With migration 0010
+            // the claim starts as sent = 0 (in flight) and is marked
+            // sent = 1 below once the email has gone out.
+            const ins = sentColumn
+              ? await db.prepare(
+                  `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
+                   SELECT ?, ?, ?, 0 WHERE NOT EXISTS
+                   (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+              : await db.prepare(
+                  `INSERT INTO event_reminders (registration_id, kind, sent_at)
+                   SELECT ?, ?, ? WHERE NOT EXISTS
+                   (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
             if (!ins.meta?.changes) return 'skipped'
             didClaim = true
             // Sign the QR token (fail-closed when the secret is unset —
@@ -128,6 +150,18 @@ export default defineEventHandler(async (event) => {
               // Release the claim so a later run can retry.
               await release()
               return 'failed'
+            }
+            if (sentColumn) {
+              // Mark the reminder sent so the stale-claim cleanup
+              // never expires this row and sends it again. Best-effort
+              // with its own guard: the email has already gone out, so
+              // a failure here must not fall into the catch below and
+              // release the claim (that would guarantee a duplicate).
+              try {
+                await db.prepare(
+                  `UPDATE event_reminders SET sent = 1, sent_at = ? WHERE registration_id = ? AND kind = ?`
+                ).bind(new Date().toISOString(), r.id, kind).run()
+              } catch { /* row stays sent = 0; worst case one duplicate after the cleanup window */ }
             }
             return 'sent'
           } catch {
