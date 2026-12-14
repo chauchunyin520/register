@@ -15,6 +15,35 @@ export function getBucket(event: any) {
   return event.context.cloudflare?.env?.BUCKET ?? null
 }
 
+// --- Public event list cache -------------------------------------------------
+// GET /api/events caches the public list in KV for 60s. Every mutation
+// that changes what the list should show invalidates it. Deleting the
+// key alone has a refill race: a reader that read D1 just before the
+// mutation can put its stale list back after the delete, and the stale
+// list then lives for another 60s. So invalidation also bumps a version
+// key, and the reader only puts its list back when the version is
+// unchanged since before its D1 read. All KV work here is best-effort:
+// a failure must never fail the mutation or the listing.
+export const EVENTS_LIST_CACHE_KEY = 'cache:events:list'
+const EVENTS_LIST_VERSION_KEY = 'cache:events:version'
+
+export async function invalidateEventsListCache(kv: any): Promise<void> {
+  if (!kv) return
+  // Bump the version first, then delete: a reader checking the version
+  // after this point sees the change and skips its stale put.
+  try { await kv.put(EVENTS_LIST_VERSION_KEY, crypto.randomUUID()) } catch { /* best-effort */ }
+  try { await kv.delete(EVENTS_LIST_CACHE_KEY) } catch { /* best-effort */ }
+}
+
+// Current cache version, or null when unset / unreadable. The reader
+// compares the value before its D1 read with the value just before the
+// put; any difference (including null -> set) means a mutation landed
+// in between and the list it built may already be stale.
+export async function getEventsListCacheVersion(kv: any): Promise<string | null> {
+  if (!kv) return null
+  try { return await kv.get(EVENTS_LIST_VERSION_KEY) } catch { return null }
+}
+
 function b64url(bytes: Uint8Array): string {
   let s = ''
   for (const b of bytes) s += String.fromCharCode(b)
@@ -107,7 +136,12 @@ export async function revokeSessionValue(value: string | undefined, kv: any): Pr
   const ttl = exp - Math.floor(Date.now() / 1000)
   if (ttl <= 0) return // already expired — nothing to revoke
   try {
-    await kv.put(`${REVOKED_SESSION_PREFIX}${parts[1]}`, '1', { expirationTtl: ttl })
+    // KV rejects expirationTtl below 60s; without the floor, logging
+    // out in the session's last minute silently failed to revoke.
+    // Keeping the record a little past expiry is harmless: the
+    // session itself is rejected on expiry before the revocation
+    // check is even reached.
+    await kv.put(`${REVOKED_SESSION_PREFIX}${parts[1]}`, '1', { expirationTtl: Math.max(60, ttl) })
   } catch { /* best-effort: revocation must never break logout */ }
 }
 
