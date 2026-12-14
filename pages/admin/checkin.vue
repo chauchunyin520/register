@@ -111,7 +111,15 @@ async function checkin() {
     lastResult.value = null
     kind.value = 'err'
     message.value = `❌ ${e?.data?.statusMessage || '簽到失敗'}`
-    token.value = ''
+    // Session expired: go to login and come back here, same as the
+    // door kiosk. Keep the token in the input — clearing it before
+    // the redirect just forces staff to scan/paste it again.
+    const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+    if (status === 401) {
+      await navigateTo('/login?redirect=/admin/checkin')
+    } else {
+      token.value = ''
+    }
   } finally {
     busy.value = false
   }
@@ -133,10 +141,10 @@ async function checkin() {
         QR code 內容（掃描或貼上）
         <input v-model="token" type="text" placeholder="registrationId.signature" @keyup.enter="checkin" />
       </label>
-      <button class="btn block" :disabled="busy || !token" @click="checkin">
+      <button class="btn block" :class="{ 'is-busy': busy }" :disabled="busy || !token" @click="checkin">
         {{ busy ? '處理緊…' : '簽到' }}
       </button>
-      <Transition name="toast"><p v-if="message" class="alert" :class="kind">{{ message }}</p></Transition>
+      <div aria-live="polite"><Transition name="toast"><p v-if="message" class="alert" :class="kind" :role="kind === 'err' ? 'alert' : undefined">{{ message }}</p></Transition></div>
 
       <div v-if="lastResult" style="border:1px solid var(--border);border-radius:12px;padding:1rem 1.25rem;margin-top:1rem;text-align:left">
         <h2 style="margin:.1rem 0 .6rem;font-size:1.1rem"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3 2 21h20L12 3z" /><path d="M12 12v9" /></svg> {{ lastResult.event?.title || '活動' }}</h2>
