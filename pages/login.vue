@@ -19,7 +19,8 @@ function afterLoginDest() {
 async function login() {
   busy.value = true
   try {
-    await $fetch('/api/admin/login', { method: 'POST', body: { token: token.value } })
+    // Trim: a token pasted with surrounding spaces must not fail login.
+    await $fetch('/api/admin/login', { method: 'POST', body: { token: token.value.trim() } })
     isAdmin.value = true
     await navigateTo(afterLoginDest())
   } catch (e: any) {
@@ -44,8 +45,8 @@ async function login() {
             <button type="button" class="btn secondary sm" @click="showToken = !showToken">{{ showToken ? '隱藏' : '顯示' }}</button>
           </span>
         </label>
-        <button type="submit" class="btn block" :disabled="busy || !token"><span v-if="busy" class="spinner"></span>{{ busy ? '登入緊…' : '登入' }}</button>
-        <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+        <button type="submit" class="btn block" :disabled="busy || !token.trim()"><span v-if="busy" class="spinner"></span>{{ busy ? '登入緊…' : '登入' }}</button>
+        <div aria-live="polite"><Transition name="toast"><p v-if="error" class="alert err" role="alert">{{ error }}</p></Transition></div>
       </form>
     </section>
   </main>
