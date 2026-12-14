@@ -1,4 +1,4 @@
-import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 
 // DELETE /api/admin/events/:id — only when nobody has registered.
@@ -42,7 +42,6 @@ export default defineEventHandler(async (event) => {
   }
   await logAdmin(db, 'event_delete', 'event', id, String(ev.title))
 
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
   return { deleted: id }
 })
