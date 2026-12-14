@@ -1,4 +1,4 @@
-import { getDB, getKV, signToken } from '../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, signToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngDataUrl } from '../../../utils/qr-png'
@@ -16,9 +16,11 @@ import { escapeHtml } from '../../../utils/escape-html'
 // Capacity is enforced inside D1 with a conditional INSERT, never by counting in KV:
 //   1) INSERT as 'confirmed' only WHERE confirmed count < capacity
 //   2) if that inserted 0 rows, INSERT as 'waitlisted'
-// Duplicate email for the same event returns only the status (UNIQUE constraint).
-// It deliberately does NOT return the QR token or the stored profile: anyone
-// who knows the email could otherwise take over the registration and cancel it.
+// Duplicate email for the same event returns only { duplicate: true }
+// (UNIQUE constraint). It deliberately does NOT return the status, the
+// QR token or the stored profile: anyone who knows the email could
+// otherwise learn whether that person registered, and as confirmed or
+// waitlisted — or worse, take over the registration and cancel it.
 export default defineEventHandler(async (event) => {
   const eventId = getRouterParam(event, 'id')!
   const body = await readBody(event)
@@ -73,8 +75,9 @@ export default defineEventHandler(async (event) => {
   ).bind(eventId, email).first()
   if (existing && existing.status !== 'cancelled') {
     // Already registered: say so, but hand back nothing that could
-    // identify the owner or act as their check-in proof.
-    return { status: existing.status, duplicate: true }
+    // identify the owner, reveal their status, or act as their
+    // check-in proof.
+    return { duplicate: true }
   }
   // A cancelled registration still occupies the UNIQUE (event_id, email) slot,
   // so remove it first — otherwise re-registering with the same email fails.
@@ -92,7 +95,7 @@ export default defineEventHandler(async (event) => {
         'SELECT * FROM registrations WHERE event_id = ? AND email = ?'
       ).bind(eventId, email).first()
       if (current && current.status !== 'cancelled') {
-        return { status: current.status, duplicate: true }
+        return { duplicate: true }
       }
       // The row is simply gone (a concurrent re-registration removed
       // it first): fall through and insert; the UNIQUE catch below
@@ -132,7 +135,7 @@ export default defineEventHandler(async (event) => {
         'SELECT * FROM registrations WHERE event_id = ? AND email = ?'
       ).bind(eventId, email).first()
       if (raced && raced.status !== 'cancelled') {
-        return { status: raced.status, duplicate: true }
+        return { duplicate: true }
       }
     }
     throw e
@@ -143,8 +146,7 @@ export default defineEventHandler(async (event) => {
 
   // A registration changes the seats left, so drop the cached event list —
   // otherwise GET /api/events would keep showing the old seatsLeft for up to 60s.
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
 
   // Confirmation email (best-effort, never blocks the registration reply):
   // the QR code is attached as a PNG so the participant does not have to
