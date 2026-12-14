@@ -2,10 +2,12 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTime } from '../../shared/dates'
 
-const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
+const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events')
 const eventId = ref('')
 const rows = ref<any[]>([])
 const loading = ref(false)
+// A failed load must not look like an event with zero participants.
+const loadError = ref('')
 
 const ev = computed(() => (adminEvents.value || []).find((e: any) => e.id === eventId.value))
 
@@ -35,12 +37,25 @@ function blockMax(data: [string, number][]): number {
   return Math.max(1, ...data.map(x => x[1]))
 }
 
+// Request sequencing: a slow reply for the previous event must never
+// overwrite the current one's numbers. Only the latest load writes.
+let loadSeq = 0
 async function load() {
   if (!eventId.value) return
+  const seq = ++loadSeq
   loading.value = true
+  loadError.value = ''
   try {
-    rows.value = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: eventId.value } })
-  } catch { rows.value = [] } finally { loading.value = false }
+    const data = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: eventId.value } })
+    if (seq !== loadSeq) return
+    rows.value = data
+  } catch (e: any) {
+    if (seq !== loadSeq) return
+    rows.value = []
+    loadError.value = e?.data?.statusMessage || '載入失敗'
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
 }
 
 watch(eventId, load)
@@ -64,8 +79,13 @@ onMounted(() => {
         <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}</option>
       </select>
     </label>
+    <p v-if="eventsError" class="alert err">⚠️ 活動列表載入失敗，請重新整理頁面再試。</p>
 
-    <template v-if="eventId && !loading">
+    <div v-if="eventId && !loading && loadError" style="margin-top:1rem">
+      <p class="alert err">⚠️ 統計數據載入失敗：{{ loadError }}（唔代表呢個活動無人報名）</p>
+      <button type="button" class="btn secondary sm" @click="load">再試一次</button>
+    </div>
+    <template v-if="eventId && !loading && !loadError">
       <p v-if="ev" class="meta"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev.starts_at) }}<span v-if="ev.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span> · 名額 {{ ev.capacity }}</p>
 
       <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.05rem;margin:.8rem 0 1.2rem">
