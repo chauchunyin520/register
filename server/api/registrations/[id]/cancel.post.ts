@@ -1,4 +1,4 @@
-import { getDB, getKV, signToken, verifyToken } from '../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, signToken, verifyToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { qrToPngBase64 } from '../../../utils/qr-png'
@@ -45,8 +45,7 @@ export default defineEventHandler(async (event) => {
 
   // Cancelling (and a promotion) changes the seats left, so drop the cached
   // event list — otherwise GET /api/events would keep showing the old seatsLeft for up to 60s.
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
 
   let promoted = null
   if (reg.status === 'confirmed' || reg.status === 'checked_in') {
