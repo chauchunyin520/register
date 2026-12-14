@@ -65,16 +65,31 @@ export default defineEventHandler(async (event) => {
     if (promotable) {
       // Two concurrent cancels can pick the same waitlisted person. The
       // conditional UPDATE makes only one of them win; the loser retries
-      // with the next person in line (at most 3 attempts).
+      // with the next person in line (at most 3 attempts). The UPDATE
+      // also claims the seat atomically — capacity is read live from
+      // the events table, not from the ev row read above — or a
+      // brand-new registration could take the freed seat first and the
+      // promotion would still land, overfilling the event.
       for (let attempt = 0; attempt < 3; attempt++) {
         const next = await db.prepare(
           `SELECT * FROM registrations WHERE event_id = ? AND status = 'waitlisted' ORDER BY created_at ASC LIMIT 1`
         ).bind(reg.event_id).first()
         if (!next) break
         const done = await db.prepare(
-          `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
-        ).bind(next.id).run()
-        if (!done.meta?.changes) continue // someone else took them; try the next one
+          `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'
+           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in'))
+               < (SELECT capacity FROM events WHERE id = ?)`
+        ).bind(next.id, reg.event_id, reg.event_id).run()
+        if (!done.meta?.changes) {
+          // Distinguish the two causes: if the candidate is still
+          // waitlisted, the seat filled up under us (a new registration
+          // or another promotion took it) — stop, promoting anyone
+          // else would overfill the event. If their status changed,
+          // try the next person in line.
+          const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(next.id).first()
+          if (current && String((current as any).status) === 'waitlisted') break
+          continue
+        }
         // Return the promoted registration's id, not their email: the
         // caller only holds a QR token (no login) and must not learn
         // another participant's email address. Same as the admin PATCH
