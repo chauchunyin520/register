@@ -1,4 +1,4 @@
-import { getDB, getKV, requireAdmin, signToken } from '../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, requireAdmin, signToken } from '../../../utils/cloudflare'
 import { logAdmin } from '../../../utils/audit'
 import { sendMail, fmtHKT } from '../../../utils/mail'
 import { sendRegistrationEmail } from '../../../utils/registration-mail'
@@ -193,8 +193,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* cache is best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
 
   await logAdmin(db, 'registration_status', 'registration', id,
     `「${(ev as any)?.title || ''}」${reg.staff_name || reg.email}：${reg.status} → ${next}${promoted ? '（候補自動轉正）' : ''}`)
