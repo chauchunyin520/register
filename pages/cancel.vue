@@ -7,11 +7,23 @@
 const route = useRoute()
 const id = computed(() => String(route.query.id || ''))
 const token = computed(() => String(route.query.token || ''))
-const eventTitle = computed(() => String(route.query.event || ''))
 // The email cancel link carries the event id (new links only), so a
 // cancelled visitor can go straight back to re-register for the same
 // event. Old links without it just show the back button as before.
+// The event name is never taken from the query string — a tampered
+// link could name a different event and mislead the visitor into
+// cancelling a real registration. With an eventId, fetch the public
+// detail for the true name; if that fails (404 / network), fall back
+// to a generic wording instead of showing the query name.
 const eventId = computed(() => String(route.query.eventId || ''))
+const verifiedTitle = ref('')
+onMounted(async () => {
+  if (!eventId.value) return
+  try {
+    const ev: any = await $fetch(`/api/events/${encodeURIComponent(eventId.value)}`)
+    if (ev?.title) verifiedTitle.value = String(ev.title)
+  } catch { /* keep the generic wording */ }
+})
 const { error, flashError } = useToast()
 const confirming = ref(false)
 const busy = ref(false)
@@ -45,12 +57,12 @@ async function doCancel() {
       <template v-else-if="done">
         <p class="alert ok">✅ 已經取消報名。如需再參加，可以用同一個電郵重新報名。</p>
         <div style="display:flex;gap:.75rem;flex-wrap:wrap">
-          <NuxtLink v-if="eventId" :to="`/events/${eventId}`" class="btn block" style="flex:1">重新報名</NuxtLink>
+          <NuxtLink v-if="eventId" :to="`/events/${encodeURIComponent(eventId)}`" class="btn block" style="flex:1">重新報名</NuxtLink>
           <NuxtLink to="/" class="btn secondary block" :style="eventId ? 'flex:1' : ''">返回活動列表</NuxtLink>
         </div>
       </template>
       <template v-else>
-        <p v-if="eventTitle" class="meta">活動：{{ eventTitle }}</p>
+        <p class="meta">{{ verifiedTitle ? `你即將取消「${verifiedTitle}」嘅報名。` : '你即將取消呢個活動嘅報名。' }}</p>
         <p class="meta">取消之後，你嘅 QR code 會即時失效，騰出嘅名額會畀候補名單上面嘅人。如果你之後想再參加，可以用同一個電郵重新報名。</p>
         <template v-if="!confirming">
           <button type="button" class="btn block" style="background:var(--err);border-color:var(--err);color:#fff" @click="confirming = true">取消報名</button>
@@ -58,11 +70,11 @@ async function doCancel() {
         <template v-else>
           <p class="alert warn">確定要取消嗎？</p>
           <div style="display:flex;gap:.75rem;flex-wrap:wrap">
-            <button type="button" class="btn block" style="flex:1;background:var(--err);border-color:var(--err);color:#fff" :disabled="busy" @click="doCancel">{{ busy ? '取消緊…' : '確定取消' }}</button>
+            <button type="button" class="btn block" style="flex:1;background:var(--err);border-color:var(--err);color:#fff" :class="{ 'is-busy': busy }" :disabled="busy" @click="doCancel">{{ busy ? '取消緊…' : '確定取消' }}</button>
             <button type="button" class="btn secondary block" style="flex:1" @click="confirming = false">保留報名</button>
           </div>
         </template>
-        <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+        <div aria-live="polite"><Transition name="toast"><p v-if="error" class="alert err" role="alert">{{ error }}</p></Transition></div>
         <p style="margin-top:1rem"><NuxtLink to="/" class="btn secondary sm">← 返回活動列表</NuxtLink></p>
       </template>
     </section>
