@@ -8,17 +8,36 @@ const themeLabel = computed(() => `主題：${themeMode.value === 'auto' ? '跟�
 onMounted(() => { refreshAdmin(); initTheme() })
 watch(() => route.path, refreshAdmin)
 
-async function logout() {
-  await $fetch('/api/admin/logout', { method: 'POST' })
-  isAdmin.value = false
-  await navigateTo('/')
-}
-
 // Logout asks first, so a stray click never signs staff out mid-task.
+// The modal only closes once the request succeeds: a failed logout
+// keeps the modal open with the error shown, instead of closing first
+// and failing silently (unhandled rejection, still logged in).
 const showLogoutModal = ref(false)
+const loggingOut = ref(false)
+const logoutError = ref('')
+const { cardRef: logoutCardRef } = useModalA11y({
+  isOpen: () => showLogoutModal.value,
+  close: () => { showLogoutModal.value = false },
+  canClose: () => !loggingOut.value
+})
+function openLogout() {
+  logoutError.value = ''
+  showLogoutModal.value = true
+}
 async function confirmLogout() {
-  showLogoutModal.value = false
-  await logout()
+  if (loggingOut.value) return
+  loggingOut.value = true
+  logoutError.value = ''
+  try {
+    await $fetch('/api/admin/logout', { method: 'POST' })
+    isAdmin.value = false
+    showLogoutModal.value = false
+    await navigateTo('/')
+  } catch (e: any) {
+    logoutError.value = e?.data?.statusMessage || '登出失敗，請再試一次'
+  } finally {
+    loggingOut.value = false
+  }
 }
 </script>
 
@@ -31,7 +50,7 @@ async function confirmLogout() {
         <template v-if="isAdmin !== null">
           <template v-if="isAdmin">
             <NuxtLink to="/admin">管理後台</NuxtLink>
-            <a href="#" @click.prevent="showLogoutModal = true">登出</a>
+            <a href="#" @click.prevent="openLogout">登出</a>
           </template>
           <NuxtLink v-else to="/login">工作人員登入</NuxtLink>
         </template>
@@ -49,13 +68,14 @@ async function confirmLogout() {
   </footer>
   <Teleport to="body">
     <Transition name="modal-scale">
-      <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
-        <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="logout-modal-title">
+      <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="!loggingOut && (showLogoutModal = false)">
+        <div ref="logoutCardRef" class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="logout-modal-title">
           <h2 id="logout-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
           <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+          <p v-if="logoutError" class="alert err" role="alert">{{ logoutError }}</p>
           <div style="display:flex;justify-content:flex-end;gap:.6rem">
-            <button class="btn secondary" @click="showLogoutModal = false">取消</button>
-            <button class="btn" @click="confirmLogout">登出</button>
+            <button class="btn secondary" data-modal-cancel :disabled="loggingOut" @click="showLogoutModal = false">取消</button>
+            <button class="btn" :class="{ 'is-busy': loggingOut }" :disabled="loggingOut" @click="confirmLogout">{{ loggingOut ? '登出緊…' : '登出' }}</button>
           </div>
         </div>
       </div>
