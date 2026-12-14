@@ -16,43 +16,79 @@ watch(message, (v) => {
 })
 const scanning = ref(false)
 let scanner: any = null
+// Re-entrancy guards, same as the door kiosk: startScan is async
+// (dynamic import + camera start), so a double tap or an unmount
+// mid-start must not leave two scanners or an orphan camera.
+let starting = false
+let scanHandled = false
+let unmounted = false
 
 async function stopScan() {
-  if (scanner) {
-    try { await scanner.stop() } catch { /* already stopped */ }
-    try { scanner.clear() } catch { /* noop */ }
-    scanner = null
+  const s = scanner
+  scanner = null
+  if (s) {
+    try { await s.stop() } catch { /* already stopped */ }
+    try { s.clear() } catch { /* noop */ }
   }
   scanning.value = false
 }
 
 async function startScan() {
+  if (scanning.value || starting || unmounted) return
+  starting = true
   message.value = ''
   kind.value = ''
   try {
     const { Html5Qrcode } = await import('html5-qrcode')
-    scanner = new Html5Qrcode('qr-reader')
+    if (unmounted) return
+    const s = new Html5Qrcode('qr-reader')
+    scanner = s
+    scanHandled = false
     scanning.value = true
-    await scanner.start(
+    await s.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: { width: 250, height: 250 } },
       async (decodedText: string) => {
+        // One decode per camera session, and never while a check-in
+        // is already in flight.
+        if (scanHandled || busy.value) return
+        scanHandled = true
         token.value = decodedText
         await stopScan()
         await checkin()
       },
       () => { /* per-frame decode failures are normal while aiming */ }
     )
+    // Stopped (or unmounted) while the camera was starting: shut the
+    // scanner that just came up down instead of orphaning it.
+    if (scanner !== s || unmounted) {
+      try { await s.stop() } catch { /* already stopped */ }
+      try { s.clear() } catch { /* noop */ }
+      if (scanner === s) scanner = null
+      scanning.value = false
+    }
   } catch {
+    if (scanner) { try { scanner.clear() } catch { /* noop */ } scanner = null }
     scanning.value = false
-    kind.value = 'err'
-    message.value = '❌ 開唔到鏡頭，請檢查瀏覽器嘅鏡頭權限，或者改用貼上 QR 內容'
+    if (!unmounted) {
+      kind.value = 'err'
+      message.value = '❌ 開唔到鏡頭，請檢查瀏覽器嘅鏡頭權限，或者改用貼上 QR 內容'
+    }
+  } finally {
+    starting = false
   }
 }
 
-onBeforeUnmount(stopScan)
+onBeforeUnmount(() => {
+  unmounted = true
+  clearTimeout(msgTimer)
+  stopScan()
+})
 
 async function checkin() {
+  // One check-in at a time: scan callback, Enter key and the button
+  // can all fire while a request is in flight.
+  if (busy.value) return
   message.value = ''
   kind.value = ''
   busy.value = true
