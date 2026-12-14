@@ -3,11 +3,13 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTime, fmtDateTimeShort } from '../../shared/dates'
 
 // Live check-in board: polls the registrations API every 10 seconds.
-const { data: adminEvents } = await useFetch<any[]>('/api/admin/events')
+const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events')
 const liveEventId = ref('')
 const liveRows = ref<any[]>([])
 const liveUpdated = ref('')
 const liveTimer = ref<any>(null)
+// A failed load must not look like an event where nobody has arrived.
+const liveLoadFailed = ref(false)
 
 const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
 const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
@@ -65,15 +67,34 @@ const recent = computed(() => [...checkedIn.value]
   .sort((a, b) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')))
   .slice(0, 8))
 
+// Request sequencing: polls and event switches overlap — a slow reply
+// for the previous event (or an older poll) must never overwrite the
+// current data. Only the latest load may write state.
+let loadSeq = 0
 async function loadLive() {
   if (!liveEventId.value) return
+  const seq = ++loadSeq
   try {
-    liveRows.value = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: liveEventId.value } })
+    const data = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: liveEventId.value } })
+    if (seq !== loadSeq) return
+    liveRows.value = data
+    liveLoadFailed.value = false
     liveUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
-  } catch { /* keep last data on a failed poll */ }
+  } catch {
+    if (seq !== loadSeq) return
+    // Keep last data on a failed poll, but say so — and if there is no
+    // data for this event yet, the template shows an error, not zeros.
+    liveLoadFailed.value = true
+  }
 }
 
-watch(liveEventId, loadLive)
+watch(liveEventId, () => {
+  // New event: clear the previous one's rows so they never show under
+  // the new title while loading, or if the load then fails.
+  liveRows.value = []
+  liveLoadFailed.value = false
+  loadLive()
+})
 onMounted(() => {
   // Auto-select the earliest event actually open for check-in.
   const open = (upcomingEvents.value || []).filter((e: any) => e.status === 'open')
@@ -98,9 +119,13 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
           <option v-for="e in upcomingEvents" :key="e.id" :value="e.id">{{ e.title }}（{{ optionStatus(e) }}）</option>
         </select>
       </label>
-      <p v-if="!upcomingEvents.length" class="meta">暫時未有未開始嘅活動</p>
+      <p v-if="eventsError" class="alert err">⚠️ 活動列表載入失敗，請重新整理頁面再試。</p>
+      <p v-else-if="!upcomingEvents.length" class="meta">暫時未有未開始嘅活動</p>
       <template v-if="liveEventId">
         <p v-if="liveEvent" class="meta"><span class="status-badge" :class="statusBadge[liveEvent.status] || ''">{{ statusLabel[liveEvent.status] || liveEvent.status }}</span><span v-if="liveEvent.archived" class="status-badge badge-archived" style="margin-left:.4rem">已歸檔</span><span v-if="liveEvent.draft" class="status-badge badge-draft" style="margin-left:.4rem"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg> 草稿</span><span v-if="liveDayStatus(liveEvent) === 'upcoming'" class="status-badge badge-upcoming" style="margin-left:.4rem">未開始</span><span v-else-if="liveDayStatus(liveEvent) === 'started'" class="live-ind" style="margin-left:.4rem"><span class="live-btn" aria-label="活動已開始">▶</span>已開始</span><span v-else-if="liveDayStatus(liveEvent) === 'ended'" class="status-badge badge-ended" style="margin-left:.4rem">已結束</span> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(liveEvent.starts_at) }}<span v-if="liveEvent.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ liveEvent.location }}</span></p>
+        <p v-if="liveLoadFailed && !liveRows.length" class="alert err">⚠️ 簽到數據載入失敗，唔代表未有人簽到。 <button type="button" class="btn secondary sm" @click="loadLive">再試一次</button></p>
+        <template v-else>
+        <p v-if="liveLoadFailed" class="meta">⚠️ 更新失敗，顯示緊上次數據</p>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;font-size:1.1rem;margin:.5rem 0">
           <span>✅ 已簽到 <strong>{{ checkedIn.length }}</strong></span>
           <span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> 未到 <strong>{{ pending.length }}</strong></span>
@@ -131,6 +156,7 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
             </ul>
           </div>
         </div>
+        </template>
       </template>
     </section>
   </main>
