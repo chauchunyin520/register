@@ -1,18 +1,39 @@
 <script setup lang="ts">
 const route = useRoute()
+const { isAdmin } = useAdminState()
 const { mode: themeMode, init: initTheme, cycle: cycleTheme } = useTheme()
 onMounted(initTheme)
 
-async function logout() {
-  await $fetch('/api/admin/logout', { method: 'POST' })
-  await navigateTo('/')
-}
-
 // Logout asks first, so a stray click never signs staff out mid-task.
+// The modal only closes once the request succeeds: a failed logout
+// keeps the modal open with the error shown, instead of closing first
+// and failing silently (unhandled rejection, still logged in).
 const showLogoutModal = ref(false)
+const loggingOut = ref(false)
+const logoutError = ref('')
+const { cardRef: logoutCardRef } = useModalA11y({
+  isOpen: () => showLogoutModal.value,
+  close: () => { showLogoutModal.value = false },
+  canClose: () => !loggingOut.value
+})
+function openLogout() {
+  logoutError.value = ''
+  showLogoutModal.value = true
+}
 async function confirmLogout() {
-  showLogoutModal.value = false
-  await logout()
+  if (loggingOut.value) return
+  loggingOut.value = true
+  logoutError.value = ''
+  try {
+    await $fetch('/api/admin/logout', { method: 'POST' })
+    isAdmin.value = false
+    showLogoutModal.value = false
+    await navigateTo('/')
+  } catch (e: any) {
+    logoutError.value = e?.data?.statusMessage || '登出失敗，請再試一次'
+  } finally {
+    loggingOut.value = false
+  }
 }
 
 const links = [
@@ -42,7 +63,7 @@ function active(to: string) {
       <div class="side-foot">
         <a href="#" @click.prevent="cycleTheme"><span v-if="themeMode === 'dark'"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg> 淺色模式</span><span v-else-if="themeMode === 'light'"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" /></svg> 跟隨系統</span><span v-else><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" /></svg> 深色模式</span></a>
         <NuxtLink to="/">← 返回前台</NuxtLink>
-        <a href="#" @click.prevent="showLogoutModal = true">登出</a>
+        <a href="#" @click.prevent="openLogout">登出</a>
       </div>
     </aside>
     <div class="admin-content">
@@ -50,13 +71,14 @@ function active(to: string) {
     </div>
     <Teleport to="body">
       <Transition name="modal-scale">
-        <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="admin-logout-modal-title">
+        <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="!loggingOut && (showLogoutModal = false)">
+          <div ref="logoutCardRef" class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="admin-logout-modal-title">
             <h2 id="admin-logout-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+            <p v-if="logoutError" class="alert err" role="alert">{{ logoutError }}</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
-              <button class="btn secondary" @click="showLogoutModal = false">取消</button>
-              <button class="btn" @click="confirmLogout">登出</button>
+              <button class="btn secondary" data-modal-cancel :disabled="loggingOut" @click="showLogoutModal = false">取消</button>
+              <button class="btn" :class="{ 'is-busy': loggingOut }" :disabled="loggingOut" @click="confirmLogout">{{ loggingOut ? '登出緊…' : '登出' }}</button>
             </div>
           </div>
         </div>
