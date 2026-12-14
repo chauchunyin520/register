@@ -17,10 +17,10 @@ const kind = ref<'ok' | 'warn' | 'err' | ''>('')
 const busy = ref(false)
 const lastResult = ref<any>(null)
 const scanning = ref(false)
-// 登入過期（session 8 小時）：401 就自動去登入頁，登入後會返嚟呢頁。
+// 登入過期（session 8 小時）：401 就自動去登入頁，帶 redirect 登入後返嚟呢頁。
 function kickToLogin(e: any) {
   const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
-  if (status === 401) navigateTo('/login')
+  if (status === 401) navigateTo('/login?redirect=/door')
 }
 // 登出要問一聲先，唔好一撳就出（同後台側欄一樣）。
 const showLogoutModal = ref(false)
@@ -37,6 +37,12 @@ const sessionOk = ref(0)
 const sessionRepeat = ref(0)
 let scanner: any = null
 let resumeTimer: any = null
+// Re-entrancy guards: startScan is async (dynamic import + camera
+// start), so without these a double tap, a stale resume timer, or an
+// unmount mid-start can leave two scanners or an orphan camera.
+let starting = false
+let scanHandled = false
+let unmounted = false
 
 // ---- 提示音（WebAudio） ----
 const soundOn = ref(true)
@@ -67,6 +73,10 @@ const soundErr = () => { beep(196, 0.3) }
 // ---- 今日活動即時人數 ----
 const todayEvents = ref<any[]>([])
 const countsLoaded = ref(false)
+// First load failed (and nothing to show yet): say so instead of
+// pretending there are no events today. Later poll failures keep the
+// last good numbers, so this only matters while todayEvents is empty.
+const countsFailed = ref(false)
 const counts = ref<Record<string, { checkedIn: number; expected: number; waitlisted: number; recent: any[] }>>({})
 const countsUpdated = ref('')
 let countsTimer: any = null
@@ -85,6 +95,7 @@ async function loadCounts() {
       return !isNaN(t) && hkDateStr(t) === today && !e.archived && !e.draft && e.status !== 'cancelled'
     })
     todayEvents.value = todays
+    countsFailed.value = false
     for (const ev of todays) {
       try {
         const rows: any[] = await $fetch('/api/admin/registrations', { query: { eventId: ev.id } })
@@ -98,7 +109,7 @@ async function loadCounts() {
       } catch (e: any) { kickToLogin(e) /* 保留上次數字 */ }
     }
     countsUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
-  } catch (e: any) { kickToLogin(e) /* 保留上次數字 */ }
+  } catch (e: any) { kickToLogin(e); countsFailed.value = true /* 保留上次數字 */ }
   finally { countsLoaded.value = true }
 }
 
@@ -130,38 +141,68 @@ function toggleFullscreen() {
 // ---- 掃描 ----
 async function stopScan() {
   if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null }
-  if (scanner) {
-    try { await scanner.stop() } catch { /* already stopped */ }
-    try { scanner.clear() } catch { /* noop */ }
-    scanner = null
+  const s = scanner
+  scanner = null
+  if (s) {
+    try { await s.stop() } catch { /* already stopped */ }
+    try { s.clear() } catch { /* noop */ }
   }
   scanning.value = false
 }
 
 async function startScan(clearMsg = true) {
+  if (scanning.value || starting || unmounted) return
+  // A manual start supersedes any pending auto-resume.
+  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null }
+  starting = true
   if (clearMsg) { message.value = ''; kind.value = '' }
   try {
     const { Html5Qrcode } = await import('html5-qrcode')
-    scanner = new Html5Qrcode('qr-reader')
+    if (unmounted) return
+    const s = new Html5Qrcode('qr-reader')
+    scanner = s
+    scanHandled = false
     scanning.value = true
-    await scanner.start(
+    await s.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: { width: 280, height: 280 } },
       async (decodedText: string) => {
+        // One decode per camera session, and never while a check-in
+        // is already in flight — the camera keeps running and will
+        // decode again once the current one finishes.
+        if (scanHandled || busy.value) return
+        scanHandled = true
         token.value = decodedText
         await stopScan()
         await checkin(true)
       },
       () => { /* per-frame decode failures are normal while aiming */ }
     )
+    // Stopped (or unmounted) while the camera was starting: the
+    // scanner that just came up is no longer the current one — shut
+    // it down instead of leaving an orphan camera running.
+    if (scanner !== s || unmounted) {
+      try { await s.stop() } catch { /* already stopped */ }
+      try { s.clear() } catch { /* noop */ }
+      if (scanner === s) scanner = null
+      scanning.value = false
+    }
   } catch {
+    if (scanner) { try { scanner.clear() } catch { /* noop */ } scanner = null }
     scanning.value = false
-    kind.value = 'err'
-    message.value = '❌ 開唔到鏡頭，請檢查瀏覽器嘅鏡頭權限，或者撳下面個掣再試'
+    if (!unmounted) {
+      kind.value = 'err'
+      message.value = '❌ 開唔到鏡頭，請檢查瀏覽器嘅鏡頭權限，或者撳下面個掣再試'
+    }
+  } finally {
+    starting = false
   }
 }
 
 async function checkin(fromCamera = false) {
+  // One check-in at a time: scan callback, Enter key and the button
+  // can all fire while a request is in flight.
+  if (busy.value) return
   message.value = ''
   kind.value = ''
   busy.value = true
@@ -196,7 +237,7 @@ async function checkin(fromCamera = false) {
     busy.value = false
     // 鏡頭掃描成功／重複掃描：2.5 秒後自動重開鏡頭，等下一位即刻掃。
     // 出錯就唔自動重開，等工作人員睇清楚再人手開過。
-    if (fromCamera && kind.value !== 'err') {
+    if (fromCamera && kind.value !== 'err' && !unmounted) {
       resumeTimer = setTimeout(() => { startScan(false) }, 2500)
     }
   }
@@ -222,6 +263,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
   if (resumeTimer) clearTimeout(resumeTimer)
   if (countsTimer) clearInterval(countsTimer)
   document.removeEventListener('visibilitychange', onVisibility)
@@ -267,6 +309,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
       <p v-else-if="!countsLoaded" class="meta">載入緊…</p>
+      <p v-else-if="countsFailed" class="alert err">⚠️ 今日活動載入失敗，唔代表今日無活動。 <button type="button" class="btn secondary sm" @click="loadCounts">再試一次</button></p>
       <p v-else class="meta">今日無活動。</p>
 
       <div v-show="scanning" id="qr-reader" class="door-reader" />
