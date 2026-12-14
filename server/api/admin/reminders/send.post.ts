@@ -60,12 +60,17 @@ export default defineEventHandler(async (event) => {
   // SQL) so this keeps working if the columns are missing: ev.archived
   // is then undefined. reminder_hours is likewise read in JS: a missing
   // column (before migration 0008) parses to the [24] default.
+  // Nearest start first: under the per-run job cap below, a large event
+  // starting in 24 hours must not eat the whole budget while an event
+  // starting in half an hour queues behind it and misses its reminder
+  // for good. Every row that survives the filter has a valid future
+  // starts_at, so the numeric sort is safe.
   const upcoming = (results as any[]).filter((ev) => {
     if ((ev as any).archived || (ev as any).draft) return false
     const t = new Date(ev.starts_at).getTime()
     if (isNaN(t) || t <= now) return false
     return parseReminderHours((ev as any).reminder_hours).some((h) => t <= now + h * 60 * 60 * 1000)
-  })
+  }).sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
 
   let sent = 0
   let failed = 0
@@ -85,8 +90,11 @@ export default defineEventHandler(async (event) => {
       const startMs = new Date(ev.starts_at).getTime()
       const rules = parseReminderHours((ev as any).reminder_hours)
         .filter((h) => startMs <= now + h * 60 * 60 * 1000)
+      // Deterministic order: when the per-run cap cuts an event's jobs
+      // short, the earliest registrants are served first and the rest
+      // retry next run — never an arbitrary subset.
       const { results: regs } = await db.prepare(
-        `SELECT * FROM registrations WHERE event_id = ? AND status = 'confirmed'`
+        `SELECT * FROM registrations WHERE event_id = ? AND status = 'confirmed' ORDER BY created_at ASC, id ASC`
       ).bind(ev.id).all()
       // Send in small concurrent batches (5 at a time) instead of one by one.
       const jobs: { r: any; hours: number }[] = []
