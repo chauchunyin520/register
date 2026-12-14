@@ -10,5 +10,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     const r = to.query.redirect
     const dest = typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '/admin'
     return navigateTo(dest)
-  } catch { /* not logged in — show the form */ }
+  } catch {
+    // 401 = not logged in; any other error (500, network) also shows
+    // the form — it must not claim a session state it could not check,
+    // and trying to log in will surface the real error if there is one.
+  }
 })
