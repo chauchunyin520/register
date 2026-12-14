@@ -78,8 +78,26 @@ export default defineEventHandler(async (event) => {
   }
   // A cancelled registration still occupies the UNIQUE (event_id, email) slot,
   // so remove it first — otherwise re-registering with the same email fails.
+  // The DELETE is conditional on the row still being cancelled: an admin
+  // restoring it to confirmed between the read above and here must not
+  // have a live registration deleted under them. If nothing was deleted,
+  // whoever currently holds the slot decides — a non-cancelled row means
+  // this is a duplicate registration, answered the same way as above.
   if (existing?.status === 'cancelled') {
-    await db.prepare('DELETE FROM registrations WHERE id = ?').bind(existing.id).run()
+    const del = await db.prepare(
+      `DELETE FROM registrations WHERE id = ? AND status = 'cancelled'`
+    ).bind(existing.id).run()
+    if (!del.meta?.changes) {
+      const current = await db.prepare(
+        'SELECT * FROM registrations WHERE event_id = ? AND email = ?'
+      ).bind(eventId, email).first()
+      if (current && current.status !== 'cancelled') {
+        return { status: current.status, duplicate: true }
+      }
+      // The row is simply gone (a concurrent re-registration removed
+      // it first): fall through and insert; the UNIQUE catch below
+      // still guards the collision if that request inserts first.
+    }
   }
 
   const id = crypto.randomUUID()
@@ -89,12 +107,17 @@ export default defineEventHandler(async (event) => {
   // and return the original registration instead of a 500.
   let status = 'confirmed'
   try {
+    // Capacity is read live from the events table inside the INSERT,
+    // not from the ev row read earlier: an admin shrinking capacity
+    // while this registration is in flight must take effect at once,
+    // or the stale snapshot would confirm past the new limit.
     const confirmed = await db.prepare(`
       INSERT INTO registrations (id, event_id, email, staff_name, group_name, unit_code, grade, status)
       SELECT ?, ?, ?, ?, ?, ?, ?, 'confirmed'
       WHERE (SELECT COUNT(*) FROM registrations
-             WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?
-    `).bind(id, eventId, email, staffName, groupName, unitCode, grade, eventId, ev.capacity).run()
+             WHERE event_id = ? AND status IN ('confirmed','checked_in'))
+            < (SELECT capacity FROM events WHERE id = ?)
+    `).bind(id, eventId, email, staffName, groupName, unitCode, grade, eventId, eventId).run()
 
     if (!confirmed.meta?.changes) {
       await db.prepare(
