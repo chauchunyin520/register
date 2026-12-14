@@ -24,10 +24,21 @@ function fmtTime(iso: string) {
     hour: '2-digit', minute: '2-digit', hour12: false
   })
 }
+// On the server (refresh / deep link), $fetch does not forward the
+// browser's cookies by itself — pass the request cookie header
+// explicitly, like pages/admin/events.vue load() does, or every SSR
+// hit would 401 and show 載入失敗. A client-side 401 means the
+// session really is gone: go to login and come back here after.
+const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 try {
-  rows.value = await $fetch<any[]>('/api/admin/audit')
+  rows.value = await $fetch<any[]>('/api/admin/audit', { headers })
 } catch (e: any) {
-  error.value = e?.data?.statusMessage || '載入失敗'
+  const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+  if (import.meta.client && status === 401) {
+    await navigateTo('/login?redirect=/admin/audit')
+  } else {
+    error.value = e?.data?.statusMessage || '載入失敗'
+  }
 } finally {
   loading.value = false
 }
