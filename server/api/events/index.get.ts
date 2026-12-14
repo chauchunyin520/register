@@ -1,4 +1,4 @@
-import { getDB, getKV } from '../../utils/cloudflare'
+import { getDB, getKV, EVENTS_LIST_CACHE_KEY, getEventsListCacheVersion } from '../../utils/cloudflare'
 
 // GET /api/events — public list of open events, with seats left.
 // Cached in KV for 60s so the listing page does not hit D1 on every view.
@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
   let page = Math.max(1, Number(query.page) || 1)
 
   const kv = getKV(event)
-  const cacheKey = 'cache:events:list'
+  const cacheKey = EVENTS_LIST_CACHE_KEY
   let full: any[] | null = null
   if (kv) {
     // KV is only an accelerator: if it fails, fall through to D1
@@ -23,6 +23,12 @@ export default defineEventHandler(async (event) => {
     } catch { full = null }
   }
   if (!full) {
+    // Remember the cache version before reading D1. Mutations bump the
+    // version when they invalidate; if it changed by the time we put
+    // the list back, a mutation landed during our read and the list
+    // may already be stale — skip the put instead of resurrecting it
+    // for another 60s after the mutation deleted it.
+    const versionBefore = await getEventsListCacheVersion(kv)
     const db = getDB(event)
     // Show events whose registration is still open: the effective close is
     // closes_at when set, otherwise the event start — the same rule the
@@ -49,7 +55,7 @@ export default defineEventHandler(async (event) => {
       const { reminder_hours, ...pub } = e as any
       return { ...pub, seatsLeft: Math.max(0, e.capacity - e.taken) }
     })
-    if (kv) {
+    if (kv && (await getEventsListCacheVersion(kv)) === versionBefore) {
       try { await kv.put(cacheKey, JSON.stringify(full), { expirationTtl: 60 }) } catch { /* caching is best-effort */ }
     }
   }
