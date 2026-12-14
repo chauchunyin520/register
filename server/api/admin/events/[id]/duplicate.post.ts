@@ -1,4 +1,4 @@
-import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { validateEventTimes, hasDraftColumn, hasUpdatedAtColumn } from '../../../../utils/events_admin'
 import { hasReminderHoursColumn } from '../../../../utils/reminders'
@@ -107,8 +107,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
 
   await logAdmin(db, 'event_duplicate', 'event', newId, `「${src.title}」→「${newTitle}」`)
   return await db.prepare('SELECT * FROM events WHERE id = ?').bind(newId).first()
