@@ -13,11 +13,28 @@ export default defineEventHandler(async (event) => {
   if ((ev as any).draft || (ev as any).archived || ev.status === 'cancelled') {
     throw createError({ statusCode: 404, statusMessage: '此活動未有海報' })
   }
-  // When the caller passes ?k=, it must match the stored poster key —
-  // the public frontend already sends it. Callers that omit ?k=
-  // (e.g. older links) still work.
+  // Public visibility follows the detail page's rule: open for
+  // registration, effective close (closes_at ?? starts_at) still ahead,
+  // and not started yet. Once an event is no longer public (closed,
+  // close passed, or already started), its poster is only served to a
+  // caller carrying the exact stored key in ?k= — the admin preview
+  // always sends it, so staff keep seeing the poster while the bare
+  // URL stops working for everyone else. Invalid dates parse to NaN
+  // and fail the > now comparisons, i.e. not public — same outcome as
+  // the detail page's SQL datetime() returning NULL.
+  const now = Date.now()
+  const startMs = new Date(ev.starts_at).getTime()
+  const closeMs = new Date(ev.closes_at ?? ev.starts_at).getTime()
+  const isPublic = ev.status === 'open' && startMs > now && closeMs > now
   const k = getQuery(event).k
-  if (typeof k === 'string' && k !== '' && k !== ev.poster_key) {
+  if (isPublic) {
+    // When the caller passes ?k=, it must match the stored poster key —
+    // the public frontend already sends it. Callers that omit ?k=
+    // (e.g. older links) still work while the event is public.
+    if (typeof k === 'string' && k !== '' && k !== ev.poster_key) {
+      throw createError({ statusCode: 404, statusMessage: '此活動未有海報' })
+    }
+  } else if (k !== ev.poster_key) {
     throw createError({ statusCode: 404, statusMessage: '此活動未有海報' })
   }
 
@@ -28,6 +45,9 @@ export default defineEventHandler(async (event) => {
   if (!obj) throw createError({ statusCode: 404, statusMessage: '海報檔案唔存在' })
 
   setHeader(event, 'content-type', obj.httpMetadata?.contentType || 'image/png')
+  // The stored content type comes from the uploader's claim, so stop
+  // browsers sniffing the body into some other type.
+  setHeader(event, 'x-content-type-options', 'nosniff')
   // Posters can be replaced by an admin, so keep the cache short — the
   // admin page also cache-busts with ?v= after an upload.
   setHeader(event, 'cache-control', 'public, max-age=300')
