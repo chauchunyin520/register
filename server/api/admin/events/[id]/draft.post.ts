@@ -1,4 +1,4 @@
-import { getDB, getKV, requireAdmin } from '../../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, requireAdmin } from '../../../../utils/cloudflare'
 import { logAdmin } from '../../../../utils/audit'
 import { hasUpdatedAtColumn } from '../../../../utils/events_admin'
 
@@ -36,11 +36,29 @@ export default defineEventHandler(async (event) => {
     // PATCH can tell it changed. Skipped before the migration runs.
     const updatedAtEnabled = await hasUpdatedAtColumn(db)
     const nowIso = new Date().toISOString()
-    await db.prepare(
+    // The write is conditional on the status still being the one read
+    // above. Without that, publishing writes the read-time status back
+    // over the whole row: if another admin cancelled the event in
+    // between, the publish would resurrect it to open/closed. The
+    // condition also catches the event being deleted under us
+    // (0 rows), which must 404 rather than report success and write
+    // an audit entry for an event that no longer exists.
+    const upd = await db.prepare(
       updatedAtEnabled
-        ? `UPDATE events SET draft = ?, status = ?, updated_at = ? WHERE id = ?`
-        : `UPDATE events SET draft = ?, status = ? WHERE id = ?`
-    ).bind(...(updatedAtEnabled ? [draft, newStatus, nowIso, id] : [draft, newStatus, id])).run()
+        ? `UPDATE events SET draft = ?, status = ?, updated_at = ? WHERE id = ? AND status IS ?`
+        : `UPDATE events SET draft = ?, status = ? WHERE id = ? AND status IS ?`
+    ).bind(...(updatedAtEnabled ? [draft, newStatus, nowIso, id, ev.status] : [draft, newStatus, id, ev.status])).run()
+    if (!upd?.meta?.changes) {
+      const current = await db.prepare('SELECT * FROM events WHERE id = ?').bind(id).first()
+      if (!current) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
+      // Publishing must never overwrite a cancellation that landed
+      // after our read: refuse, so the admin refreshes and sees the
+      // event is cancelled instead of silently reviving it.
+      if (draft === 0 && (current as any).status === 'cancelled') {
+        throw createError({ statusCode: 400, statusMessage: '此活動已取消，唔可以發布' })
+      }
+      throw createError({ statusCode: 409, statusMessage: '此活動設定剛剛被更改，請重新整理再試' })
+    }
   } catch (e: any) {
     if (/no such column/i.test(String(e?.message || ''))) {
       throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0007（加入草稿功能）' })
@@ -49,8 +67,7 @@ export default defineEventHandler(async (event) => {
   }
   // The public list is cached in KV for 60s; clear it so a published event
   // appears (or a drafted one disappears) immediately, not on next expiry.
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
   await logAdmin(db, 'event_draft', 'event', id, `${ev.title} → ${draft ? '設為草稿' : '已發布'}`)
   return { id, draft, status: newStatus }
 })
