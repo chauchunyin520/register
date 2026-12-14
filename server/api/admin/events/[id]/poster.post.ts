@@ -1,4 +1,4 @@
-import { getDB, getKV, getBucket, requireAdmin } from '../../../../utils/cloudflare'
+import { getDB, getKV, invalidateEventsListCache, getBucket, requireAdmin } from '../../../../utils/cloudflare'
 import { hasUpdatedAtColumn } from '../../../../utils/events_admin'
 
 // POST /api/admin/events/:id/poster   header: x-admin-token   multipart form field: file
@@ -65,8 +65,7 @@ export default defineEventHandler(async (event) => {
     try { await bucket.delete(oldKey) } catch { /* old poster cleanup is best-effort */ }
   }
 
-  const kv = getKV(event)
-  if (kv) { try { await kv.delete('cache:events:list') } catch { /* best-effort */ } }
+  await invalidateEventsListCache(getKV(event))
 
   return { eventId, poster_key: key, url: `/api/events/${eventId}/poster?k=${encodeURIComponent(key)}` }
 })
