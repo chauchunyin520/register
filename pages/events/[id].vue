@@ -25,7 +25,13 @@ function openModal() {
   document.body.style.overflow = 'hidden'
   nextTick(() => nameInput.value?.focus())
 }
-function closeModal() {
+function closeModal(force = false) {
+  // While a registration is being submitted the modal must stay open:
+  // closing it mid-flight strands the response — a duplicate reply
+  // would leave the page with no message and no button, and an error
+  // would only render inside the unmounted form. register() itself
+  // passes force=true when it closes the modal on success.
+  if (sending.value && !force) return
   showModal.value = false
   document.body.style.overflow = ''
   // A duplicate message was already shown inside the modal; once the
@@ -38,6 +44,7 @@ function closeModal() {
 }
 // From inside the registration modal, straight back to the event list.
 function goToList() {
+  if (sending.value) return
   closeModal()
   navigateTo('/')
 }
@@ -82,26 +89,40 @@ const result = ref<any>(null)
 const { error, flashError } = useToast()
 const sending = ref(false)
 const qrDataUrl = ref('')
+// QR image generation failed in the browser: the registration itself
+// still succeeded, so the page says so and points at the email QR.
+const qrFailed = ref(false)
 // The raw QR token is hidden by default; it is only needed if the QR
 // image itself cannot be scanned, so it sits behind a toggle.
 const showToken = ref(false)
 
 async function register() {
+  if (sending.value) return
   sending.value = true
   try {
     result.value = await $fetch(`/api/events/${route.params.id}/register`, {
       method: 'POST', body: { email: email.value, staffName: staffName.value, groupName: groupName.value, unitCode: unitCode.value, grade: grade.value }
     })
     showToken.value = false
+    qrFailed.value = false
     // QR code is generated in the browser from the signed token only — no email inside.
     // A duplicate registration returns no token, so there is nothing to render.
+    // Generation gets its own try/catch: if it throws, the registration
+    // has still succeeded — it must not fall into the failure path
+    // below (which would hide the modal by condition, leave the body
+    // scroll locked, and show no QR and no readable error).
     if (result.value.status === 'confirmed' && result.value.qrToken) {
-      qrDataUrl.value = await QRCode.toDataURL(result.value.qrToken, { width: 260 })
+      try {
+        qrDataUrl.value = await QRCode.toDataURL(result.value.qrToken, { width: 260 })
+      } catch {
+        qrDataUrl.value = ''
+        qrFailed.value = true
+      }
     }
     // Non-duplicate success: close the modal; the result and QR show on
     // the page itself. A duplicate stays in the modal, so its message is
     // seen where the form was submitted instead of on the page behind.
-    if (!result.value.duplicate) closeModal()
+    if (!result.value.duplicate) closeModal(true)
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '報名失敗，請再試一次')
   } finally {
@@ -126,6 +147,7 @@ async function cancelRegistration() {
     cancelled.value = true
     cancelling.value = false
     qrDataUrl.value = ''
+    qrFailed.value = false
     // The freed seat changes the seats bar and the register button label.
     await refreshEv()
   } catch (e: any) {
@@ -142,6 +164,7 @@ function reregister() {
   result.value = null
   cancelled.value = false
   cancelling.value = false
+  qrFailed.value = false
   openModal()
 }
 </script>
@@ -192,7 +215,7 @@ function reregister() {
                 <h2 style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ result?.duplicate ? '已經報名' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名') }}</h2>
                 <p class="meta" style="margin:0">{{ ev?.title }}</p>
               </div>
-              <button type="button" class="modal-close" @click="closeModal" aria-label="關閉">×</button>
+              <button type="button" class="modal-close" :disabled="sending" @click="closeModal" aria-label="關閉">×</button>
             </div>
             <form v-if="!result" class="form-grid" style="margin-top:1rem" @submit.prevent="register">
               <label class="field">
@@ -236,8 +259,8 @@ function reregister() {
               <p v-else class="alert warn" style="margin-top:1rem">你之前已用此電郵報名，已經喺候補名單。</p>
             </template>
             <div style="display:flex;gap:.75rem;margin-top:.75rem">
-              <button type="button" class="btn secondary block" style="flex:1" @click="closeModal">{{ result?.duplicate ? '關閉' : '取消' }}</button>
-              <button type="button" class="btn secondary block" style="flex:1" @click="goToList">返回活動列表</button>
+              <button type="button" class="btn secondary block" style="flex:1" :disabled="sending" @click="closeModal">{{ result?.duplicate ? '關閉' : '取消' }}</button>
+              <button type="button" class="btn secondary block" style="flex:1" :disabled="sending" @click="goToList">返回活動列表</button>
             </div>
           </div>
           </div>
@@ -246,7 +269,7 @@ function reregister() {
 
       <template v-if="result">
         <p v-if="result.status === 'confirmed' && !result.duplicate" class="alert ok">
-          ✅ 報名成功！請截圖保存以下 QR code，活動當日出示簽到。
+          {{ qrFailed ? '✅ 報名成功！' : '✅ 報名成功！請截圖保存以下 QR code，活動當日出示簽到。' }}
         </p>
         <p v-if="result.status === 'waitlisted' && !result.duplicate" class="alert warn">
           ⏳ 名額已滿，你已加入候補名單，有空位會按次序自動補上。
@@ -261,6 +284,14 @@ function reregister() {
           <p style="margin:.6rem 0 0"><button type="button" class="token-toggle" @click="showToken = !showToken">{{ showToken ? '收起代碼 ▲' : '手動簽到用代碼（㩒嚟睇）' }}</button></p>
           <p v-if="showToken" class="token-text">{{ result.qrToken }}</p>
         </div>
+        <div v-else-if="qrFailed && result.status === 'confirmed' && !result.duplicate && !cancelled" class="qr-box">
+          <p class="alert warn" style="margin:0">QR code 圖片生成失敗，報名本身已經成功。請用確認電郵入面嘅 QR code 簽到，或者用下面嘅手動簽到代碼。</p>
+          <p style="margin:.6rem 0 0"><button type="button" class="token-toggle" @click="showToken = !showToken">{{ showToken ? '收起代碼 ▲' : '手動簽到用代碼（㩒嚟睇）' }}</button></p>
+          <p v-if="showToken" class="token-text">{{ result.qrToken }}</p>
+        </div>
+        <!-- Errors outside the modal (e.g. a failed self-service cancel)
+             render here; inside the modal the form has its own node. -->
+        <Transition name="toast"><p v-if="error && !showModal" class="alert err">{{ error }}</p></Transition>
         <div v-if="result && !result.duplicate && result.qrToken && !cancelled" style="margin-top:1rem">
           <template v-if="!cancelling">
             <button type="button" class="btn secondary block" @click="cancelling = true">{{ result.status === 'waitlisted' ? '退出候補名單' : '取消報名' }}</button>
