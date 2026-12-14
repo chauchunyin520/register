@@ -62,8 +62,14 @@ function onKeydown(e: KeyboardEvent) {
     if (!focusables.length) return
     const first = focusables[0]
     const last = focusables[focusables.length - 1]
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    const active = document.activeElement as HTMLElement | null
+    // Focus fell back to body (or anywhere outside the card): pull it
+    // back inside instead of letting Tab walk the page behind.
+    if (!active || !card.contains(active)) {
+      e.preventDefault()
+      ;(e.shiftKey ? last : first).focus()
+    } else if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
   }
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
@@ -250,13 +256,15 @@ function reregister() {
               <button type="submit" class="btn block" :disabled="sending">
                 <span v-if="sending" class="spinner"></span>{{ sending ? '提交緊…' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '提交報名（免費）') }}
               </button>
-              <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+              <div aria-live="polite"><Transition name="toast"><p v-if="error" class="alert err" role="alert">{{ error }}</p></Transition></div>
             </form>
             <template v-else-if="result.duplicate">
-              <p v-if="result.status === 'confirmed'" class="alert warn" style="margin-top:1rem">
-                你之前已用此電郵報名。請用第一次報名嗰陣收到嘅 QR code 簽到；搵唔到就聯絡工作人員。
+              <!-- The duplicate reply carries no status (anyone who knows
+                   an email must not learn whether it is confirmed or
+                   waitlisted), so this wording covers both cases. -->
+              <p class="alert warn" style="margin-top:1rem">
+                你之前已用此電郵報名。如果已確認名額，請用確認電郵入面嘅 QR code 簽到；搵唔到就聯絡工作人員。
               </p>
-              <p v-else class="alert warn" style="margin-top:1rem">你之前已用此電郵報名，已經喺候補名單。</p>
             </template>
             <div style="display:flex;gap:.75rem;margin-top:.75rem">
               <button type="button" class="btn secondary block" style="flex:1" :disabled="sending" @click="closeModal">{{ result?.duplicate ? '關閉' : '取消' }}</button>
@@ -291,7 +299,7 @@ function reregister() {
         </div>
         <!-- Errors outside the modal (e.g. a failed self-service cancel)
              render here; inside the modal the form has its own node. -->
-        <Transition name="toast"><p v-if="error && !showModal" class="alert err">{{ error }}</p></Transition>
+        <div aria-live="polite"><Transition name="toast"><p v-if="error && !showModal" class="alert err" role="alert">{{ error }}</p></Transition></div>
         <div v-if="result && !result.duplicate && result.qrToken && !cancelled" style="margin-top:1rem">
           <template v-if="!cancelling">
             <button type="button" class="btn secondary block" @click="cancelling = true">{{ result.status === 'waitlisted' ? '退出候補名單' : '取消報名' }}</button>
@@ -299,7 +307,7 @@ function reregister() {
           <template v-else>
             <p class="alert warn">{{ result.status === 'waitlisted' ? '確定要退出候補名單嗎？' : '確定要取消報名嗎？取消之後 QR code 會失效，騰出嘅名額會畀候補嘅人。' }}</p>
             <div style="display:flex;gap:.75rem;flex-wrap:wrap">
-              <button type="button" class="btn block" style="flex:1;background:var(--err);border-color:var(--err);color:#fff" :disabled="cancelBusy" @click="cancelRegistration">{{ cancelBusy ? '取消緊…' : '確定取消' }}</button>
+              <button type="button" class="btn block" style="flex:1;background:var(--err);border-color:var(--err);color:#fff" :class="{ 'is-busy': cancelBusy }" :disabled="cancelBusy" @click="cancelRegistration">{{ cancelBusy ? '取消緊…' : '確定取消' }}</button>
               <button type="button" class="btn secondary block" style="flex:1" @click="cancelling = false">保留報名</button>
             </div>
           </template>
