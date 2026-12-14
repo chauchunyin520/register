@@ -24,10 +24,13 @@ export default defineEventHandler(async (event) => {
   if (reg.status === 'cancelled' || reg.status === 'waitlisted') {
     throw createError({ statusCode: 400, statusMessage: `此報名狀態為 ${reg.status}，不能簽到` })
   }
-  if (reg.status === 'checked_in') return { ...reg, event: ev, alreadyCheckedIn: true }
   // An archived or cancelled event takes no new check-ins, even with a
   // valid QR. A merely closed event still checks in: registration closes
   // before the event starts, and check-in happens at the door.
+  // These event checks run before the alreadyCheckedIn reply below:
+  // re-scanning after the event was cancelled, archived or has ended
+  // must say so, not cheerfully report "already checked in". The
+  // record itself never changes either way — only the message.
   if ((ev as any)?.archived) {
     throw createError({ statusCode: 400, statusMessage: '此活動已歸檔，唔可以簽到' })
   }
@@ -50,6 +53,9 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: '活動已經結束，唔可以簽到' })
     }
   }
+  // Repeat scan on the day of a live (open or merely closed) event:
+  // report the existing check-in instead of double-counting.
+  if (reg.status === 'checked_in') return { ...reg, event: ev, alreadyCheckedIn: true }
 
   // Store the check-in time as an ISO string in UTC, not SQLite
   // datetime('now'): the naive 'YYYY-MM-DD HH:MM:SS' form has no timezone
