@@ -37,6 +37,14 @@ function onDupStartsChange() {
 const showCreate = ref(false)
 const { notice, error, flashNotice, flashError } = useToast()
 const busy = ref(false)
+// Confirm modal a11y: Escape / focus trap / focus return. While an
+// operation is in flight Escape must not close it (same rule as the
+// backdrop click).
+const { cardRef: modalCardRef, focusInitial: focusModal } = useModalA11y({
+  isOpen: () => !!modal.value,
+  close: () => { modal.value = null },
+  canClose: () => !busy.value
+})
 
 const statusLabel: Record<string, string> = { open: '開放報名', closed: '已截止', cancelled: '已取消' }
 const statusBadge: Record<string, string> = { open: 'badge-open', closed: 'badge-closed', cancelled: 'badge-cancelled' }
@@ -208,6 +216,10 @@ function onCreatePoster(e: Event) {
 }
 async function create() {
   if (busy.value) return
+  if (!Number.isInteger(form.capacity) || form.capacity < 1) {
+    flashError('名額上限要係 1 或以上嘅整數')
+    return
+  }
   busy.value = true
   try {
     const created: any = await $fetch('/api/admin/events', { method: 'POST', body: { ...form, startsAt: toISO(form.startsAt), closesAt: toISO(form.closesAt), reminderHours: reminderEnabled.value ? toReminderHours(form.rem24, form.rem4) : undefined } })
@@ -352,6 +364,10 @@ async function saveEdit() {
   // Poster upload and save are mutually exclusive: the upload stamps
   // updated_at, so a save in parallel would 409 on the optimistic lock.
   if (busy.value || uploading.value) return
+  if (!Number.isInteger(edit.capacity) || edit.capacity < 1) {
+    flashError('名額上限要係 1 或以上嘅整數')
+    return
+  }
   busy.value = true
   try {
     // Backstop for the inline reopen check: a reopen whose effective
@@ -433,7 +449,12 @@ async function confirmModal() {
     // no inputs, so those modals close as before.
     if (type !== 'duplicate') modal.value = null
     flashError(err?.data?.statusMessage || (type === 'duplicate' ? '複製失敗' : type === 'archive' ? '歸檔失敗' : type === 'draft' ? '設為草稿失敗' : '刪除失敗'))
-  } finally { busy.value = false }
+  } finally {
+    busy.value = false
+    // A failed duplicate returns the modal to its form phase; the
+    // focused button was removed meanwhile, so pull focus back in.
+    if (modal.value) nextTick(focusModal)
+  }
 }
 
 // --- poster upload (per edited event) ---
@@ -479,13 +500,13 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <p>新增活動、改設定（時間、地點、名額、狀態）、上載海報，全部喺呢度處理。</p>
     </section>
 
-    <Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition>
-    <Transition name="toast"><p v-if="error" class="alert err">{{ error }}</p></Transition>
+    <div aria-live="polite"><Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition></div>
+    <div aria-live="polite"><Transition name="toast"><p v-if="error" class="alert err" role="alert">{{ error }}</p></Transition></div>
 
     <section class="panel" style="max-width:760px;margin-bottom:1.5rem">
       <h1 style="font-size:1.2rem"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 現有活動（{{ total }}）</h1>
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
-        <button v-for="f in filterPills" :key="f.k" type="button"
+        <button v-for="f in filterPills" :key="f.k" type="button" :aria-pressed="statusFilter === f.k"
           @click="setFilter(f.k)"
           :style="`padding:.6rem 1rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:var(--surface)'}`">
           {{ f.label }}（{{ counts[f.k] || 0 }}）
@@ -509,11 +530,11 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         </div>
 
         <form v-if="editId === e.id" style="margin-top:1rem;border-top:1px dashed var(--border);padding-top:1rem" @submit.prevent="saveEdit">
-          <label class="field">活動名稱<input v-model="edit.title" type="text" required :disabled="busy || uploading" /></label>
-          <label class="field">簡介<input v-model="edit.description" type="text" :disabled="busy || uploading" /></label>
+          <label class="field">活動名稱<input v-model="edit.title" type="text" required maxlength="200" :disabled="busy || uploading" /></label>
+          <label class="field">簡介<textarea v-model="edit.description" rows="3" maxlength="5000" :disabled="busy || uploading" /></label>
           <label class="field">開始時間<input v-model="edit.startsAt" type="datetime-local" required :disabled="busy || uploading" /></label>
-          <label class="field">地點<input v-model="edit.location" type="text" :disabled="busy || uploading" /></label>
-          <label class="field">名額上限<input v-model.number="edit.capacity" type="number" min="1" required :disabled="busy || uploading" /></label>
+          <label class="field">地點<input v-model="edit.location" type="text" maxlength="200" :disabled="busy || uploading" /></label>
+          <label class="field">名額上限<input v-model.number="edit.capacity" type="number" min="1" step="1" required :disabled="busy || uploading" /></label>
           <label class="field">報名截止時間<input v-model="edit.closesAt" type="datetime-local" :disabled="busy || uploading" /></label>
           <p v-if="editTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
           <label class="field">狀態
@@ -535,9 +556,9 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <label class="field">活動海報（PNG／JPEG／WebP／GIF，最大 5MB）
             <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading || busy" @change="uploadPoster" />
           </label>
-          <Transition name="toast"><p v-if="posterMsg && posterMsgEventId === e.id" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'">{{ posterMsg }}</p></Transition>
+          <div aria-live="polite"><Transition name="toast"><p v-if="posterMsg && posterMsgEventId === e.id" class="alert" :class="posterMsg.startsWith('✅') ? 'ok' : 'err'" :role="posterMsg.startsWith('✅') ? undefined : 'alert'">{{ posterMsg }}</p></Transition></div>
           <div style="display:flex;gap:.5rem">
-            <button type="submit" class="btn" :disabled="busy || uploading || editTimesInvalid || editReopenInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
+            <button type="submit" class="btn" :class="{ 'is-busy': busy }" :disabled="busy || uploading || editTimesInvalid || editReopenInvalid">{{ busy ? '儲存緊…' : '儲存設定' }}</button>
             <button type="button" class="btn secondary" :disabled="busy || uploading" @click="collapseEdit">收起</button>
           </div>
           <p v-if="editingEvent && !editingEvent.poster_key" class="meta" style="margin-top:.5rem">呢個活動暫時未有海報。</p>
@@ -556,11 +577,11 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
         <button type="button" class="btn secondary" :disabled="busy" @click="toggleCreate">{{ showCreate ? '收起 ▲' : '展開 ▼' }}</button>
       </div>
       <form v-if="showCreate" @submit.prevent="create" style="margin-top:1rem">
-        <label class="field">活動名稱<input v-model="form.title" type="text" required placeholder="例如：聖誕工作坊" :disabled="busy" /></label>
-        <label class="field">簡介<input v-model="form.description" type="text" placeholder="一句介紹（可留空）" :disabled="busy" /></label>
+        <label class="field">活動名稱<input v-model="form.title" type="text" required maxlength="200" placeholder="例如：聖誕工作坊" :disabled="busy" /></label>
+        <label class="field">簡介<textarea v-model="form.description" rows="3" maxlength="5000" placeholder="一句介紹（可留空）" :disabled="busy" /></label>
         <label class="field">開始時間<input v-model="form.startsAt" type="datetime-local" required :disabled="busy" /></label>
-        <label class="field">地點<input v-model="form.location" type="text" placeholder="例如：香港（可留空）" :disabled="busy" /></label>
-        <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" required :disabled="busy" /></label>
+        <label class="field">地點<input v-model="form.location" type="text" maxlength="200" placeholder="例如：香港（可留空）" :disabled="busy" /></label>
+        <label class="field">名額上限<input v-model.number="form.capacity" type="number" min="1" step="1" required :disabled="busy" /></label>
         <label class="field">報名截止時間<input v-model="form.closesAt" type="datetime-local" :disabled="busy" /> <span style="font-weight:400;color:var(--muted)">（留空 = 直到活動開始）</span></label>
         <p v-if="createTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
         <label v-if="draftEnabled" class="field" style="display:flex;align-items:center;gap:.5rem"><input v-model="form.draft" type="checkbox" :disabled="busy" style="width:1.1rem;height:1.1rem;accent-color:var(--brand)" /> 儲存為草稿（唔即時開放報名，準備好之後撳「發布」）</label>
@@ -577,13 +598,13 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
           <input ref="createPosterInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="busy" @change="onCreatePoster" />
         </label>
         <p class="meta">{{ form.draft ? '會儲存為草稿，發布之後先會喺前台顯示。' : '新增嘅活動會即時喺前台開放報名。' }}</p>
-        <button type="submit" class="btn block" :disabled="busy || createTimesInvalid">{{ busy ? '處理緊…' : '新增活動' }}</button>
+        <button type="submit" class="btn block" :class="{ 'is-busy': busy }" :disabled="busy || createTimesInvalid">{{ busy ? '處理緊…' : '新增活動' }}</button>
       </form>
     </section>
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="modal" class="modal-overlay modal-transition" @click.self="!busy && (modal = null)">
-        <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="events-modal-title">
+        <div ref="modalCardRef" class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="events-modal-title">
           <template v-if="!busy">
             <h2 id="events-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ modal.type === 'delete' ? '刪除活動？' : modal.type === 'archive' ? '歸檔活動？' : modal.type === 'draft' ? '設為草稿？' : '複製活動？' }}</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">
@@ -601,7 +622,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               </template>
             </p>
             <template v-if="modal.type === 'duplicate'">
-              <label class="field">新活動名稱<input v-model="dup.title" type="text" required /></label>
+              <label class="field">新活動名稱<input v-model="dup.title" type="text" required maxlength="200" /></label>
               <label class="field">新活動開始時間<input v-model="dup.startsAt" type="datetime-local" required @change="onDupStartsChange" /></label>
               <label class="field">新活動報名截止時間<input v-model="dup.closesAt" type="datetime-local" @input="dupClosesEdited = true" /> <span style="font-weight:400;color:var(--muted)">（預設同開始時間一樣；留空 = 直到活動開始）</span></label>
               <p v-if="dupTimesInvalid" class="alert err" style="margin:.4rem 0 0">❌ 報名截止時間唔可以遲過活動開始時間</p>
@@ -609,7 +630,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
               <p v-if="reminderEnabled" class="meta" style="margin:.2rem 0 0">複製出嚟嘅活動會沿用原本活動嘅提醒設定。</p>
             </template>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
-              <button class="btn secondary" @click="modal = null">取消</button>
+              <button class="btn secondary" data-modal-cancel @click="modal = null">取消</button>
               <button v-if="modal.type === 'delete'" class="btn danger" @click="confirmModal">刪除</button>
               <button v-else-if="modal.type === 'archive'" class="btn" @click="confirmModal">歸檔</button>
               <button v-else-if="modal.type === 'draft'" class="btn" @click="confirmModal">設為草稿</button>
@@ -651,4 +672,5 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
   70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
   100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
 }
+@media (prefers-reduced-motion: reduce) { .live-btn { animation: none; } }
 </style>
