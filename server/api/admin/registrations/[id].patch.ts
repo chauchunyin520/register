@@ -136,7 +136,11 @@ export default defineEventHandler(async (event) => {
   if (promotable && occupiesSeat(reg.status as string) && !occupiesSeat(next)) {
     // Two concurrent updates can pick the same waitlisted person. The
     // conditional UPDATE makes only one of them win; the loser retries
-    // with the next person in line (at most 3 attempts).
+    // with the next person in line (at most 3 attempts). The UPDATE
+    // also claims the seat atomically — capacity is read live from
+    // the events table, not from the ev row read above — or a
+    // brand-new registration could take the freed seat first and the
+    // promotion would still land, overfilling the event.
     for (let attempt = 0; attempt < 3; attempt++) {
       const nextInLine = await db.prepare(
         `SELECT id FROM registrations WHERE event_id = ? AND status = 'waitlisted' AND id != ?
@@ -144,9 +148,20 @@ export default defineEventHandler(async (event) => {
       ).bind(reg.event_id, id).first()
       if (!nextInLine) break
       const done = await db.prepare(
-        `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`
-      ).bind(nextInLine.id).run()
-      if (!done.meta?.changes) continue // someone else took them; try the next one
+        `UPDATE registrations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'
+         AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in'))
+             < (SELECT capacity FROM events WHERE id = ?)`
+      ).bind(nextInLine.id, reg.event_id, reg.event_id).run()
+      if (!done.meta?.changes) {
+        // Distinguish the two causes: if the candidate is still
+        // waitlisted, the seat filled up under us (a new registration
+        // or another promotion took it) — stop, promoting anyone
+        // else would overfill the event. If their status changed,
+        // try the next person in line.
+        const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(nextInLine.id).first()
+        if (current && String((current as any).status) === 'waitlisted') break
+        continue
+      }
       promoted = String(nextInLine.id)
       // Attach their QR code: a waitlisted person never got one by email, so
       // "show your original QR" would otherwise leave them with nothing to show.
