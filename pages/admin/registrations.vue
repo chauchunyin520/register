@@ -13,17 +13,26 @@ const statusLabel: Record<string, string> = {
   confirmed: '已確認', waitlisted: '候補', cancelled: '已取消', checked_in: '已簽到'
 }
 
+// Request sequencing: switching events quickly can land responses out
+// of order — a slow reply for the previous event must never overwrite
+// the current one's rows (status changes would then hit the wrong
+// event's participants). Only the latest load may write state.
+let loadSeq = 0
 async function load() {
   if (!selectedId.value) return
+  const seq = ++loadSeq
   page.value = 1
   loading.value = true
   try {
-    rows.value = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: selectedId.value } })
+    const data = await $fetch<any[]>('/api/admin/registrations', { query: { eventId: selectedId.value } })
+    if (seq !== loadSeq) return
+    rows.value = data
   } catch (e: any) {
+    if (seq !== loadSeq) return
     flashError(e?.data?.statusMessage || '載入失敗')
     rows.value = []
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
