@@ -7,6 +7,11 @@ const { isAdmin } = useAdminState()
 // (not as an inline line under the button). Cancel just closes it.
 const showReminderModal = ref(false)
 const sendingReminder = ref(false)
+const { cardRef: reminderCardRef, focusInitial: focusReminderModal } = useModalA11y({
+  isOpen: () => showReminderModal.value,
+  close: () => { showReminderModal.value = false },
+  canClose: () => !sendingReminder.value
+})
 const reminderResult = ref('')
 const reminderError = ref(false)
 
@@ -26,11 +31,18 @@ async function confirmReminders() {
     reminderResult.value = '寄送失敗：' + (e?.data?.statusMessage || e?.message || '未知錯誤')
   } finally {
     sendingReminder.value = false
+    // The confirm button was removed by the phase change, so focus
+    // fell back to body — pull it into the result phase.
+    if (showReminderModal.value) nextTick(focusReminderModal)
   }
 }
 
 // Backup modal: download only after confirming.
 const showBackupModal = ref(false)
+const { cardRef: backupCardRef } = useModalA11y({
+  isOpen: () => showBackupModal.value,
+  close: () => { showBackupModal.value = false }
+})
 function confirmBackup() {
   showBackupModal.value = false
   const a = document.createElement('a')
@@ -41,17 +53,36 @@ function confirmBackup() {
   a.remove()
 }
 
-async function logout() {
-  await $fetch('/api/admin/logout', { method: 'POST' })
-  isAdmin.value = false
-  await navigateTo('/')
-}
-
 // Logout asks first, so a stray click never signs staff out mid-task.
+// The modal only closes once the request succeeds: a failed logout
+// keeps the modal open with the error shown, instead of closing first
+// and failing silently (unhandled rejection, still logged in).
 const showLogoutModal = ref(false)
+const loggingOut = ref(false)
+const logoutError = ref('')
+const { cardRef: logoutCardRef } = useModalA11y({
+  isOpen: () => showLogoutModal.value,
+  close: () => { showLogoutModal.value = false },
+  canClose: () => !loggingOut.value
+})
+function openLogout() {
+  logoutError.value = ''
+  showLogoutModal.value = true
+}
 async function confirmLogout() {
-  showLogoutModal.value = false
-  await logout()
+  if (loggingOut.value) return
+  loggingOut.value = true
+  logoutError.value = ''
+  try {
+    await $fetch('/api/admin/logout', { method: 'POST' })
+    isAdmin.value = false
+    showLogoutModal.value = false
+    await navigateTo('/')
+  } catch (e: any) {
+    logoutError.value = e?.data?.statusMessage || '登出失敗，請再試一次'
+  } finally {
+    loggingOut.value = false
+  }
 }
 
 // Dashboard counts, loaded client-side after mount (same pattern as the
@@ -139,7 +170,7 @@ onMounted(async () => {
       <article class="event-card">
         <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></svg> 活動前提醒</h2>
         <p class="desc">按每個活動設定嘅提醒時間（24 小時／4 小時前）寄提醒信俾已確認參加者，每種提醒每人最多寄一次。</p>
-        <button class="btn" :disabled="sendingReminder" @click="askReminders">{{ sendingReminder ? '寄送中…' : '寄出提醒' }}</button>
+        <button class="btn" :class="{ 'is-busy': sendingReminder }" :disabled="sendingReminder" @click="askReminders">{{ sendingReminder ? '寄送中…' : '寄出提醒' }}</button>
       </article>
       <article class="event-card">
         <h2><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg> 資料備份</h2>
@@ -147,16 +178,17 @@ onMounted(async () => {
         <button class="btn" @click="showBackupModal = true">下載備份 JSON</button>
       </article>
     </section>
-    <p style="margin-top:1.5rem"><button class="btn secondary" @click="showLogoutModal = true">登出</button></p>
+    <p style="margin-top:1.5rem"><button class="btn secondary" @click="openLogout">登出</button></p>
     <Teleport to="body">
       <Transition name="modal-scale">
-        <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="showLogoutModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="dash-logout-modal-title">
+        <div v-if="showLogoutModal" class="modal-overlay modal-transition" @click.self="!loggingOut && (showLogoutModal = false)">
+          <div ref="logoutCardRef" class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="dash-logout-modal-title">
             <h2 id="dash-logout-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">登出？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">確定要登出管理後台？登出之後要再輸入管理員 Token 先可以入返嚟。</p>
+            <p v-if="logoutError" class="alert err" role="alert">{{ logoutError }}</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
-              <button class="btn secondary" @click="showLogoutModal = false">取消</button>
-              <button class="btn" @click="confirmLogout">登出</button>
+              <button class="btn secondary" data-modal-cancel :disabled="loggingOut" @click="showLogoutModal = false">取消</button>
+              <button class="btn" :class="{ 'is-busy': loggingOut }" :disabled="loggingOut" @click="confirmLogout">{{ loggingOut ? '登出緊…' : '登出' }}</button>
             </div>
           </div>
         </div>
@@ -165,7 +197,7 @@ onMounted(async () => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showReminderModal" class="modal-overlay modal-transition" @click.self="!sendingReminder && (showReminderModal = false)">
-          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="reminder-modal-title">
+          <div ref="reminderCardRef" class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="reminder-modal-title">
             <template v-if="sendingReminder">
               <h2 id="reminder-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">正在寄送提醒…</h2>
               <p class="meta" style="margin:.2rem 0 1rem">檢查緊邊啲活動到提醒時間，請稍候，唔好關閉視窗。</p>
@@ -175,14 +207,14 @@ onMounted(async () => {
               <h2 id="reminder-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">{{ reminderError ? '寄送失敗' : '已檢查' }}</h2>
               <p class="meta" style="margin:.2rem 0 1.2rem">{{ reminderResult }}</p>
               <div style="display:flex;justify-content:flex-end;gap:.6rem">
-                <button class="btn" @click="showReminderModal = false">關閉</button>
+                <button class="btn" data-modal-cancel @click="showReminderModal = false">關閉</button>
               </div>
             </template>
             <template v-else>
               <h2 id="reminder-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">寄出提醒？</h2>
               <p class="meta" style="margin:.2rem 0 1.2rem">檢查所有未開始活動，到咗提醒時間（24 小時／4 小時前）就寄提醒信俾已確認參加者。每種提醒每人最多寄一次。</p>
               <div style="display:flex;justify-content:flex-end;gap:.6rem">
-                <button class="btn secondary" @click="showReminderModal = false">取消</button>
+                <button class="btn secondary" data-modal-cancel @click="showReminderModal = false">取消</button>
                 <button class="btn" @click="confirmReminders">寄出提醒</button>
               </div>
             </template>
@@ -193,11 +225,11 @@ onMounted(async () => {
     <Teleport to="body">
       <Transition name="modal-scale">
         <div v-if="showBackupModal" class="modal-overlay modal-transition" @click.self="showBackupModal = false">
-          <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="backup-modal-title">
+          <div ref="backupCardRef" class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="backup-modal-title">
             <h2 id="backup-modal-title" style="margin:.1rem 0 .5rem;font-size:1.15rem">下載備份？</h2>
             <p class="meta" style="margin:.2rem 0 1.2rem">下載所有活動同報名紀錄（JSON，包括已歸檔同已取消），留底或者備份。海報檔案本身唔包括在內。</p>
             <div style="display:flex;justify-content:flex-end;gap:.6rem">
-              <button class="btn secondary" @click="showBackupModal = false">取消</button>
+              <button class="btn secondary" data-modal-cancel @click="showBackupModal = false">取消</button>
               <button class="btn" @click="confirmBackup">下載備份</button>
             </div>
           </div>
