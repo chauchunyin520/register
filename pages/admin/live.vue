@@ -187,4 +187,5 @@ onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
   70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
   100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
 }
+@media (prefers-reduced-motion: reduce) { .live-btn { animation: none; } }
 </style>
