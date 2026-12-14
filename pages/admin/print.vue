@@ -5,12 +5,19 @@ import { fmtDateTime } from '../../shared/dates'
 const route = useRoute()
 const eventId = computed(() => String(route.query.eventId || ''))
 
-const { data: events } = await useFetch<any[]>('/api/admin/events')
+const { data: events, error: eventsError } = await useFetch<any[]>('/api/admin/events')
 const ev = computed(() => events.value?.find((e: any) => e.id === eventId.value))
 
-const { data: rows } = await useFetch<any[]>('/api/admin/registrations', {
+const { data: rows, error: rowsError } = await useFetch<any[]>('/api/admin/registrations', {
   query: computed(() => ({ eventId: eventId.value }))
 })
+
+// Never auto-print an empty or wrong roster: a failed load, a missing
+// eventId, or an event that is not in the admin list (archived / draft
+// / deleted) shows a clear error instead. Only a complete roster
+// prints. (An event with genuinely nobody confirmed still prints —
+// that is a true empty list, not an error.)
+const loadFailed = computed(() => !eventId.value || !!eventsError.value || !!rowsError.value || !ev.value)
 
 // Confirmed list = confirmed + already checked-in attendees.
 const confirmed = computed(() => (rows.value || []).filter(
@@ -22,7 +29,7 @@ const statusLabel: Record<string, string> = {
 }
 
 function printPage() { window.print() }
-onMounted(() => { setTimeout(() => window.print(), 600) })
+onMounted(() => { if (!loadFailed.value) setTimeout(() => window.print(), 600) })
 </script>
 
 <template>
@@ -33,6 +40,11 @@ onMounted(() => { setTimeout(() => window.print(), 600) })
       <span class="meta">撳「儲存 PDF」嗰陣喺列印視窗揀「另存為 PDF」就得。</span>
     </div>
 
+    <template v-if="loadFailed">
+      <h1 style="margin-bottom:.25rem">載入失敗</h1>
+      <p class="alert err" role="alert">⚠️ 搵唔到呢個活動，或者名單載入失敗，唔會自動列印。請返去報名名單重新揀活動再試。</p>
+    </template>
+    <template v-else>
     <h1 style="margin-bottom:.25rem">{{ ev?.title || '活動' }} — 確認名單</h1>
     <p class="meta" style="margin:.15rem 0">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> {{ fmtDateTime(ev?.starts_at) }}<span v-if="ev?.location"> · <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> {{ ev.location }}</span>
@@ -68,13 +80,15 @@ onMounted(() => { setTimeout(() => window.print(), 600) })
         </tr>
       </tbody>
     </table>
+    </template>
   </main>
 </template>
 
 <style scoped>
 .print-wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem; background: #fff; color: #1d1d1f; }
 .roster { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 1rem; }
-.roster th, .roster td { border: 1px solid #bbb; padding: .45rem .6rem; text-align: left; }
+.roster th, .roster td { border: 1px solid #bbb; padding: .45rem .6rem; text-align: left; overflow-wrap: anywhere; }
+.print-wrap h1, .print-wrap .meta { overflow-wrap: anywhere; }
 .roster th { background: #f2f2f2; }
 @media print {
   .no-print { display: none !important; }
