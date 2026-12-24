@@ -76,6 +76,11 @@ async function listEvents(db: any, where = '', args: any[] = [], limit?: number,
 // counts, archivedEnabled, draftEnabled }. Archived events are hidden by
 // default; the status filter value 'archived' lists only archived events.
 // Draft events are hidden everywhere except the 'draft' filter, same idea.
+// The plain-array path also accepts ?includeArchived=1 (registrations,
+// stats and print pass it): an archived event's roster stays reachable
+// after archiving, the recommended post-event step. The live board,
+// dashboard and door kiosk use the parameter-less call and keep
+// excluding archived events.
 export const adminListEvents = async (event: any) => {
   await requireAdmin(event)
   const db = getDB(event)
@@ -114,10 +119,13 @@ export const adminListEvents = async (event: any) => {
   const reminderEnabled = await hasReminderHoursColumn(db)
   if (query.page === undefined && query.limit === undefined) {
     // Plain array for the admin dropdowns (stats / live / registrations /
-    // print). Archived and draft events are hidden there too; unarchive or
-    // publish an event first to see it in a dropdown again.
+    // print). Archived and draft events are hidden there by default;
+    // ?includeArchived=1 keeps archived ones in (registrations, stats
+    // and print pass it, so an archived event's roster stays reachable
+    // after archiving). Drafts stay hidden everywhere here — a draft
+    // can never have registrations, so there is nothing to look up.
     const conds: string[] = []
-    if (archivedEnabled) conds.push('e.archived = 0')
+    if (archivedEnabled && String(query.includeArchived) !== '1') conds.push('e.archived = 0')
     if (draftEnabled) conds.push('e.draft = 0')
     return listEvents(db, conds.length ? `WHERE ${conds.join(' AND ')}` : '')
   }
