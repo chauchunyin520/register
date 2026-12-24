@@ -3,7 +3,7 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTime, fmtDateTimeShort } from '../../shared/dates'
 
 // Live check-in board: polls the registrations API every 10 seconds.
-const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events')
+const { data: adminEvents, error: eventsError, refresh: refreshEvents } = await useFetch<any[]>('/api/admin/events')
 const liveEventId = ref('')
 const liveRows = ref<any[]>([])
 const liveUpdated = ref('')
@@ -95,12 +95,23 @@ watch(liveEventId, () => {
   liveLoadFailed.value = false
   loadLive()
 })
+// The selected event can expire while the board is open (past
+// midnight): once it leaves the upcoming list, drop the selection so
+// the old numbers stop showing and polling stops asking about it —
+// the empty state (「暫時未有未開始嘅活動」) shows instead. The
+// events list is refreshed on the same 10s tick so the expiry is
+// actually noticed; without the refresh the list never changes.
+watch(upcomingEvents, (list) => {
+  if (liveEventId.value && !(list || []).some((e: any) => e.id === liveEventId.value)) {
+    liveEventId.value = ''
+  }
+})
 onMounted(() => {
   // Auto-select the earliest event actually open for check-in.
   const open = (upcomingEvents.value || []).filter((e: any) => e.status === 'open')
     .sort((a: any, b: any) => String(a.starts_at).localeCompare(String(b.starts_at)))
   if (open.length) liveEventId.value = open[0].id
-  liveTimer.value = setInterval(() => { if (!document.hidden) loadLive() }, 10000)
+  liveTimer.value = setInterval(() => { if (!document.hidden) { loadLive(); refreshEvents() } }, 10000)
 })
 onBeforeUnmount(() => { if (liveTimer.value) clearInterval(liveTimer.value) })
 </script>
