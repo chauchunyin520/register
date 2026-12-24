@@ -89,6 +89,14 @@ export const adminListEvents = async (event: any) => {
   // filters and counts all agree with the public site. Idempotent and
   // best-effort; never blocks the list. (Reopening needs the close time
   // extended as well, or the next list load closes it again.)
+  // Deliberately does NOT stamp updated_at: that column is the
+  // optimistic-lock token for human edits (PATCH compares it), and a
+  // system transition stamping it would make an in-flight edit fail
+  // with a misleading 409 ("just changed by someone") although no
+  // person changed anything. Human actions (PATCH, poster upload,
+  // archive, draft) still stamp it, so genuine concurrent edits keep
+  // their 409. The flip itself is idempotent, so nothing else needs
+  // the stamp to tell it happened.
   // (Fix 4a) Drafts must not be auto-closed: a draft whose close time
   // has passed stays 'open' until it is published, otherwise publishing
   // it later would leave it 'closed' and invisible on the public site.
@@ -98,15 +106,13 @@ export const adminListEvents = async (event: any) => {
   // event on those databases).
   try {
     const draftEnabledForClose = await hasDraftColumn(db)
-    const updatedAtEnabled = await hasUpdatedAtColumn(db)
-    const nowIso = new Date().toISOString()
     const res: any = await db.prepare(
       draftEnabledForClose
-        ? `UPDATE events SET status = 'closed'${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE status = 'open' AND draft = 0
+        ? `UPDATE events SET status = 'closed' WHERE status = 'open' AND draft = 0
            AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
-        : `UPDATE events SET status = 'closed'${updatedAtEnabled ? ', updated_at = ?' : ''} WHERE status = 'open'
+        : `UPDATE events SET status = 'closed' WHERE status = 'open'
            AND datetime(COALESCE(closes_at, starts_at)) <= datetime('now')`
-    ).bind(...(updatedAtEnabled ? [nowIso] : [])).run()
+    ).run()
     // The auto-close changed statuses, so the cached public list is
     // stale: drop it, or the closed event keeps showing for up to 60s.
     if (res?.meta?.changes) {
