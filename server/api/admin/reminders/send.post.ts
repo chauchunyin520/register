@@ -2,21 +2,26 @@ import { getDB, requireAdmin, signToken } from '../../../utils/cloudflare'
 import { sendMail } from '../../../utils/mail'
 import { logAdmin } from '../../../utils/audit'
 import { buildReminderEmail } from '../../../utils/reminder-mail'
-import { parseReminderHours, reminderKind, hasEventRemindersTable, hasReminderSentColumn } from '../../../utils/reminders'
+import { parseReminderHours, reminderKind, hasEventRemindersTable, hasReminderSentColumn, hasReminderClaimsTable, hasReminderRunsTable } from '../../../utils/reminders'
 
 // POST /api/admin/reminders/send (admin only)
 // Sends reminders to confirmed registrations, per event and per rule.
 // Each event stores its own reminder times in reminder_hours (JSON array
 // of hours before the start, e.g. [24,4]; default [24]; [] means none).
 // A rule fires when the event starts within that many hours — at most
-// once per registration per rule: the send is recorded in event_reminders
-// first (atomic claim), so two overlapping runs cannot send the same
-// reminder twice, and a failed send releases the claim so a later run
-// can retry. Since migration 0010 the claim row carries sent = 0 while
-// in flight and is marked sent = 1 once the email has gone out, so the
-// stale-claim cleanup below can expire stranded claims without ever
-// touching a sent reminder. Designed to be called every hour (Worker cron); pressing
-// the dashboard button any time works the same way.
+// once per registration per rule: the send is claimed first (atomic),
+// so two overlapping runs cannot send the same reminder twice, and a
+// failed send releases the claim so a later run can retry. Since
+// migration 0011 the claim lives in its own table
+// (event_reminder_claims) and the sent record is written to
+// event_reminders only after the email has gone out, so a run killed
+// mid-flight leaves an expirable claim instead of a fake sent record,
+// and a sent reminder is never expired. Before 0011 the claim row in
+// event_reminders doubled as the sent record: the stale-claim cleanup
+// then only runs once migration 0010 has added the sent marker, and
+// rows stranded before 0011 stay indistinguishable from sent records.
+// Designed to be called every hour (Worker cron); pressing the
+// dashboard button any time works the same way.
 // Archived and draft events never send reminders — same rule as
 // promotion and resend.
 export default defineEventHandler(async (event) => {
@@ -28,26 +33,54 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: '請先喺 D1 Console 執行 migration 0008（提醒個人化設定）' })
   }
   const now = Date.now()
-  // Migration 0010 adds event_reminders.sent. Until it has run, skip
-  // the stale-claim cleanup and the sent marking entirely: without
-  // the marker a stranded claim cannot be told apart from a sent
-  // reminder, and expiring a sent row would send the reminder again
-  // (the bug this guard exists to prevent). Stranded claims simply
-  // wait for the migration; no reminder is ever duplicated.
+  // Migration 0010 adds event_reminders.sent. Until it has run, the old
+  // claim path below skips the stale-claim cleanup and the sent marking
+  // entirely: without the marker a stranded claim cannot be told apart
+  // from a sent reminder, and expiring a sent row would send the
+  // reminder again. A claim stranded in that old scheme (run killed
+  // after the INSERT) blocks that (registration, rule) forever, and
+  // running 0010 afterwards marks it sent = 1 — it is NOT merely
+  // "waiting". Only migration 0011 (separate claims table) recovers
+  // future strandings; rows stranded before 0011 need the reschedule
+  // path or a manual D1 delete.
   const sentColumn = await hasReminderSentColumn(db)
+  // Migration 0011 separates the transient claim from the sent record.
+  // When its claims table exists, a stale claim is recognisably just a
+  // claim — never a sent reminder — so expiring claims older than
+  // 2 hours is always safe, whether or not migration 0010 has run.
+  // Without the claims table, fall back to the old behaviour above.
   // Expire stale claims: a run killed mid-flight (timeout, restart,
   // deploy) leaves its claims behind with no record of the failure, and
   // without this the affected (registration, rule) would never be
   // retried — the claim would block every later run forever. Only
-  // in-flight claims (sent = 0) older than 2 hours are treated as
-  // abandoned and re-claimed; a sent reminder (sent = 1) never
-  // expires. A normal run finishes in minutes, so 2 hours cannot
-  // catch a live run.
-  if (sentColumn) {
+  // in-flight claims older than 2 hours are treated as abandoned and
+  // re-claimed; a sent reminder never expires. A normal run finishes
+  // in minutes, so 2 hours cannot catch a live run.
+  const useClaims = await hasReminderClaimsTable(db)
+  if (useClaims) {
+    try {
+      const staleBefore = new Date(now - 2 * 60 * 60 * 1000).toISOString()
+      await db.prepare(`DELETE FROM event_reminder_claims WHERE claimed_at < ?`).bind(staleBefore).run()
+    } catch { /* best-effort: the cleanup must not break the run */ }
+  } else if (sentColumn) {
     try {
       const staleBefore = new Date(now - 2 * 60 * 60 * 1000).toISOString()
       await db.prepare(`DELETE FROM event_reminders WHERE sent = 0 AND sent_at < ?`).bind(staleBefore).run()
     } catch { /* best-effort: the cleanup must not break the run */ }
+  }
+  // Record this run (migration 0011): a row whose finished_at stays
+  // NULL means the run was killed mid-flight, so a stranded run is
+  // visible in D1 instead of silently disappearing. Best-effort —
+  // recording must never break the run.
+  const useRuns = await hasReminderRunsTable(db)
+  let runId: string | null = null
+  if (useRuns) {
+    try {
+      runId = crypto.randomUUID()
+      await db.prepare(
+        `INSERT INTO event_reminder_runs (id, started_at) VALUES (?, ?)`
+      ).bind(runId, new Date(now).toISOString()).run()
+    } catch { runId = null }
   }
   // Request origin for the cancel link in the reminder email — same
   // pattern as the register endpoint, so it works on any deployment.
@@ -113,11 +146,20 @@ export default defineEventHandler(async (event) => {
           const kind = reminderKind(hours)
           // Release this (registration, rule) claim. Best-effort and
           // never throws, so a release failure cannot mask the outcome.
+          // With migration 0011 the claim lives in
+          // event_reminder_claims; without it, the claim IS the
+          // event_reminders row.
           const release = async () => {
             try {
-              await db.prepare(
-                `DELETE FROM event_reminders WHERE registration_id = ? AND kind = ?`
-              ).bind(r.id, kind).run()
+              if (useClaims) {
+                await db.prepare(
+                  `DELETE FROM event_reminder_claims WHERE registration_id = ? AND kind = ?`
+                ).bind(r.id, kind).run()
+              } else {
+                await db.prepare(
+                  `DELETE FROM event_reminders WHERE registration_id = ? AND kind = ?`
+                ).bind(r.id, kind).run()
+              }
             } catch { /* release failure must not crash the handler */ }
           }
           // Only release a claim this run actually owns. If the claim
@@ -127,20 +169,30 @@ export default defineEventHandler(async (event) => {
           let didClaim = false
           try {
             // Claim this (registration, rule) first (atomic): only the run
-            // whose INSERT lands owns this reminder. With migration 0010
-            // the claim starts as sent = 0 (in flight) and is marked
-            // sent = 1 below once the email has gone out.
-            const ins = sentColumn
+            // whose INSERT lands owns this reminder. With migration 0011
+            // the claim goes into event_reminder_claims and is blocked by
+            // an existing sent record OR a live claim; without 0011 it
+            // goes into event_reminders as before (sent = 0 while in
+            // flight once migration 0010 has run).
+            const ins = useClaims
               ? await db.prepare(
-                  `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
-                   SELECT ?, ?, ?, 0 WHERE NOT EXISTS
-                   (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
-                ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
-              : await db.prepare(
-                  `INSERT INTO event_reminders (registration_id, kind, sent_at)
+                  `INSERT INTO event_reminder_claims (registration_id, kind, claimed_at)
                    SELECT ?, ?, ? WHERE NOT EXISTS
-                   (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
-                ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+                   (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)
+                   AND NOT EXISTS
+                   (SELECT 1 FROM event_reminder_claims WHERE registration_id = ? AND kind = ?)`
+                ).bind(r.id, kind, new Date().toISOString(), r.id, kind, r.id, kind).run()
+              : sentColumn
+                ? await db.prepare(
+                    `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
+                     SELECT ?, ?, ?, 0 WHERE NOT EXISTS
+                     (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                  ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+                : await db.prepare(
+                    `INSERT INTO event_reminders (registration_id, kind, sent_at)
+                     SELECT ?, ?, ? WHERE NOT EXISTS
+                     (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                  ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
             if (!ins.meta?.changes) return 'skipped'
             didClaim = true
             // Sign the QR token (fail-closed when the secret is unset —
@@ -159,7 +211,43 @@ export default defineEventHandler(async (event) => {
               await release()
               return 'failed'
             }
-            if (sentColumn) {
+            if (useClaims) {
+              // Record the send in event_reminders (the sent record) and
+              // then drop the claim — sent record first: a kill between
+              // the two leaves a stale claim that expires harmlessly,
+              // while the sent record still blocks any duplicate. The
+              // insert is guarded the same way as the claim, so an
+              // overlapping run that already recorded this reminder
+              // cannot create a second row.
+              try {
+                const rec = sentColumn
+                  ? await db.prepare(
+                      `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
+                       SELECT ?, ?, ?, 1 WHERE NOT EXISTS
+                       (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                    ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+                  : await db.prepare(
+                      `INSERT INTO event_reminders (registration_id, kind, sent_at)
+                       SELECT ?, ?, ? WHERE NOT EXISTS
+                       (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                    ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+                if (!rec.meta?.changes) {
+                  // Another run recorded this reminder already; drop our
+                  // claim and do not count a second send.
+                  await release()
+                  return 'skipped'
+                }
+              } catch {
+                // The email has already gone out, so this failure must
+                // not fall into the catch below and release the claim
+                // (that would guarantee a duplicate on the next run).
+                // The claim stays: it expires after 2h, and with no
+                // sent record the next run retries — one duplicate at
+                // most, and only in this narrow failure.
+                return 'sent'
+              }
+              await release()
+            } else if (sentColumn) {
               // Mark the reminder sent so the stale-claim cleanup
               // never expires this row and sends it again. Best-effort
               // with its own guard: the email has already gone out, so
@@ -218,6 +306,15 @@ export default defineEventHandler(async (event) => {
       if (eventFailed === 0) { eventFailed = 1; failed += 1 }
     }
     details.push({ event: ev.title, sent: n, byKind, failed: eventFailed })
+  }
+  // Close the run record (migration 0011): a run killed mid-flight
+  // never reaches here, so its row keeps finished_at NULL.
+  if (runId) {
+    try {
+      await db.prepare(
+        `UPDATE event_reminder_runs SET finished_at = ?, sent = ?, failed = ? WHERE id = ?`
+      ).bind(new Date().toISOString(), sent, failed, runId).run()
+    } catch { /* best-effort; the summary must not fail the reply */ }
   }
   try {
     await logAdmin(db, 'reminders_send', 'reminder', '', `檢查 ${upcoming.length} 個活動，寄出 ${sent} 封提醒${failed ? `，${failed} 封失敗` : ''}`)
