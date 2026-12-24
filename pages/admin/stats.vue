@@ -2,7 +2,7 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTime } from '../../shared/dates'
 
-const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events')
+const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1' } })
 const eventId = ref('')
 const rows = ref<any[]>([])
 const loading = ref(false)
@@ -76,7 +76,7 @@ onMounted(() => {
       活動
       <select v-model="eventId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
         <option value="" disabled>請選擇活動</option>
-        <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}</option>
+        <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}{{ e.archived ? '（已歸檔）' : '' }}</option>
       </select>
     </label>
     <p v-if="eventsError" class="alert err">⚠️ 活動列表載入失敗，請重新整理頁面再試。</p>
