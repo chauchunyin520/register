@@ -106,9 +106,16 @@ function hkDateStr(ms: number) {
   return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Hong_Kong' })
 }
 
+// Request sequencing, same guard as the live board: the 10s poll and
+// the post-check-in refresh overlap, and a slow reply must never
+// overwrite newer counts. Only the latest load may write state.
+let countsSeq = 0
+
 async function loadCounts() {
+  const seq = ++countsSeq
   try {
     const events: any[] = await $fetch('/api/admin/events')
+    if (seq !== countsSeq) return
     const today = hkDateStr(Date.now())
     const todays = (events || []).filter((e: any) => {
       const t = new Date(e.starts_at).getTime()
@@ -117,8 +124,10 @@ async function loadCounts() {
     todayEvents.value = todays
     countsFailed.value = false
     for (const ev of todays) {
+      if (seq !== countsSeq) return
       try {
         const rows: any[] = await $fetch('/api/admin/registrations', { query: { eventId: ev.id } })
+        if (seq !== countsSeq) return
         const ci = rows.filter((r: any) => r.status === 'checked_in')
         const cf = rows.filter((r: any) => r.status === 'confirmed')
         const wl = rows.filter((r: any) => r.status === 'waitlisted')
@@ -128,9 +137,10 @@ async function loadCounts() {
         counts.value = { ...counts.value, [ev.id]: { checkedIn: ci.length, expected: ci.length + cf.length, waitlisted: wl.length, recent } }
       } catch (e: any) { kickToLogin(e) /* 保留上次數字 */ }
     }
+    if (seq !== countsSeq) return
     countsUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
-  } catch (e: any) { kickToLogin(e); countsFailed.value = true /* 保留上次數字 */ }
-  finally { countsLoaded.value = true }
+  } catch (e: any) { if (seq === countsSeq) { kickToLogin(e); countsFailed.value = true /* 保留上次數字 */ } }
+  finally { if (seq === countsSeq) countsLoaded.value = true }
 }
 
 // ---- 防瞌睡（Wake Lock） ----
