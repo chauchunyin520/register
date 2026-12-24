@@ -16,6 +16,10 @@ watch(message, (v) => {
 })
 const scanning = ref(false)
 let scanner: any = null
+// Auto-resume timer, same as the door kiosk: after a camera scan that
+// succeeds (or repeats), the camera reopens after 2.5s for the next
+// person. Errors never auto-resume.
+let resumeTimer: any = null
 // Re-entrancy guards, same as the door kiosk: startScan is async
 // (dynamic import + camera start), so a double tap or an unmount
 // mid-start must not leave two scanners or an orphan camera.
@@ -24,6 +28,7 @@ let scanHandled = false
 let unmounted = false
 
 async function stopScan() {
+  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null }
   const s = scanner
   scanner = null
   if (s) {
@@ -33,11 +38,12 @@ async function stopScan() {
   scanning.value = false
 }
 
-async function startScan() {
+async function startScan(clearMsg = true) {
   if (scanning.value || starting || unmounted) return
+  // A manual start supersedes any pending auto-resume.
+  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null }
   starting = true
-  message.value = ''
-  kind.value = ''
+  if (clearMsg) { message.value = ''; kind.value = '' }
   try {
     const { Html5Qrcode } = await import('html5-qrcode')
     if (unmounted) return
@@ -55,7 +61,7 @@ async function startScan() {
         scanHandled = true
         token.value = decodedText
         await stopScan()
-        await checkin()
+        await checkin(true)
       },
       () => { /* per-frame decode failures are normal while aiming */ }
     )
@@ -82,10 +88,11 @@ async function startScan() {
 onBeforeUnmount(() => {
   unmounted = true
   clearTimeout(msgTimer)
+  if (resumeTimer) clearTimeout(resumeTimer)
   stopScan()
 })
 
-async function checkin() {
+async function checkin(fromCamera = false) {
   // One check-in at a time: scan callback, Enter key and the button
   // can all fire while a request is in flight.
   if (busy.value) return
@@ -122,6 +129,13 @@ async function checkin() {
     }
   } finally {
     busy.value = false
+    // Camera scan succeeded or repeated: reopen the camera after 2.5s
+    // for the next person, same as the door kiosk. Errors never
+    // auto-resume — staff should read the message first. Manual
+    // (pasted/typed) check-ins never resume either.
+    if (fromCamera && kind.value !== 'err' && !unmounted) {
+      resumeTimer = setTimeout(() => { startScan(false) }, 2500)
+    }
   }
 }
 </script>
