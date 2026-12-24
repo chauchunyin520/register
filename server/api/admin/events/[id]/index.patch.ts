@@ -53,7 +53,11 @@ export default defineEventHandler(async (event) => {
     status: ev.status
   }
   if (!next.title) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以係空' })
-  if (next.title.length > 200) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以超過 200 字' })
+  // Only validate the length when the title is actually provided: the
+  // merged title is also the stored title, so a copy whose title was
+  // derived with a suffix (see duplicate.post.ts) would otherwise make
+  // every later PATCH fail even when it does not touch the title.
+  if (body?.title !== undefined && next.title.length > 200) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以超過 200 字' })
   if (next.description && next.description.length > 5000) throw createError({ statusCode: 400, statusMessage: '活動簡介唔可以超過 5000 字' })
   if (next.location && next.location.length > 200) throw createError({ statusCode: 400, statusMessage: '地點唔可以超過 200 字' })
 
