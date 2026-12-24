@@ -17,12 +17,23 @@ const token = computed(() => String(route.query.token || ''))
 // to a generic wording instead of showing the query name.
 const eventId = computed(() => String(route.query.eventId || ''))
 const verifiedTitle = ref('')
+// Whether the event is still open for registration: the public detail
+// endpoint 404s for ended / cancelled / closed events, so a 404 here
+// means the 「重新報名」 button would only lead to the 「活動未開放
+// 報名」 page. Other fetch failures (e.g. network) leave the button
+// alone — the event may still be open.
+const eventNotOpen = ref(false)
 onMounted(async () => {
   if (!eventId.value) return
   try {
     const ev: any = await $fetch(`/api/events/${encodeURIComponent(eventId.value)}`)
     if (ev?.title) verifiedTitle.value = String(ev.title)
-  } catch { /* keep the generic wording */ }
+    else eventNotOpen.value = true
+  } catch (e: any) {
+    const code = e?.data?.statusCode ?? e?.response?.status ?? e?.statusCode
+    if (code === 404) eventNotOpen.value = true
+    /* keep the generic wording on other failures */
+  }
 })
 const { error, flashError } = useToast()
 const confirming = ref(false)
@@ -56,9 +67,10 @@ async function doCancel() {
       </template>
       <template v-else-if="done">
         <p class="alert ok">✅ 已經取消報名。如需再參加，可以用同一個電郵重新報名。</p>
+        <p v-if="eventId && eventNotOpen" class="meta">呢個活動已經完結或者唔再開放報名，所以唔可以直接重新報名；請去活動列表睇下有冇其他活動。</p>
         <div style="display:flex;gap:.75rem;flex-wrap:wrap">
-          <NuxtLink v-if="eventId" :to="`/events/${encodeURIComponent(eventId)}`" class="btn block" style="flex:1">重新報名</NuxtLink>
-          <NuxtLink to="/" class="btn secondary block" :style="eventId ? 'flex:1' : ''">返回活動列表</NuxtLink>
+          <NuxtLink v-if="eventId && !eventNotOpen" :to="`/events/${encodeURIComponent(eventId)}`" class="btn block" style="flex:1">重新報名</NuxtLink>
+          <NuxtLink to="/" class="btn secondary block" :style="eventId && !eventNotOpen ? 'flex:1' : ''">返回活動列表</NuxtLink>
         </div>
       </template>
       <template v-else>
