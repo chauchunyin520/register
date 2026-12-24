@@ -127,6 +127,10 @@ function kickToLogin(e: any): boolean {
 // out of order — a slow reply for the previous view must never
 // overwrite the current list. Only the latest load may write state.
 let loadSeq = 0
+// Returns the fetched page, or null when the reply was stale (a newer
+// load overtook it) or failed. Callers that need the fresh rows — e.g.
+// refreshEditLock after a mutation — use the return value instead of
+// events.value, which a stale reply leaves untouched.
 async function load() {
   const seq = ++loadSeq
   try {
@@ -136,7 +140,7 @@ async function load() {
     // look logged-out and 401 (which kickToLogin must not act on).
     const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
     const data: any = await $fetch('/api/admin/events', { query: { status: statusFilter.value === 'all' ? undefined : statusFilter.value, page: page.value, limit: 10 }, headers })
-    if (seq !== loadSeq) return
+    if (seq !== loadSeq) return null
     events.value = data.events
     total.value = data.total
     totalPages.value = data.totalPages
@@ -145,11 +149,13 @@ async function load() {
     draftEnabled.value = data.draftEnabled ?? false
     reminderEnabled.value = data.reminderEnabled ?? false
     page.value = data.page
+    return data
   } catch (e: any) {
-    if (seq !== loadSeq) return
+    if (seq !== loadSeq) return null
     // On 401 the session is gone: go to login instead of leaving a stale
     // list on screen where every later action would fail with 401.
     if (!kickToLogin(e)) flashError(e?.data?.statusMessage || '載入活動失敗')
+    return null
   }
 }
 function setFilter(s: string) {
@@ -166,7 +172,8 @@ async function setArchived(e: any, archived: boolean) {
   try {
     await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived } })
     flashNotice(archived ? `✅ 已歸檔「${e.title}」` : `✅ 已取消歸檔「${e.title}」`)
-    await load()
+    const data = await load()
+    refreshEditLock(e.id, data?.events)
   } catch (err: any) {
     flashError(err?.data?.statusMessage || '歸檔失敗')
   } finally { busy.value = false }
@@ -179,7 +186,8 @@ async function setDraft(e: any, draft: boolean) {
     // event has not started and its effective close has not passed; say
     // so honestly when it stays closed (it needs its times extended).
     flashNotice(draft ? `✅ 「${e.title}」已設為草稿` : (res?.status === 'open' ? `✅ 「${e.title}」已發布，前台可以見到` : `✅ 「${e.title}」已發布，但狀態係已截止，前台暫時見唔到（要改期先可以開放報名）`))
-    await load()
+    const data = await load()
+    refreshEditLock(e.id, data?.events)
   } catch (err: any) {
     flashError(err?.data?.statusMessage || (draft ? '設為草稿失敗' : '發布失敗'))
   } finally { busy.value = false }
@@ -339,6 +347,23 @@ const editReopenInvalid = computed(() => {
   const t = new Date(effClose).getTime()
   return !isNaN(t) && t <= Date.now()
 })
+// Poster upload, archive and draft all stamp a new updated_at on the
+// event row. An edit panel opened before that mutation still holds the
+// old optimistic-lock token, so its next save would 409 even though no
+// other admin touched the event. After such a mutation, re-read the
+// token from the freshly loaded list (the caller passes the page it just
+// fetched; events.value is the fallback). If the event left this list
+// (archived / drafted out of the current filter), the panel no longer
+// has a row to belong to: close it rather than leave a stale token
+// that 409s every save — the admin can reopen it under the matching
+// filter, where startEdit loads the fresh token. Only close silently
+// when nothing is unsaved; otherwise ask first.
+function refreshEditLock(id: string, freshEvents?: any[]) {
+  if (editId.value !== id) return
+  const fresh = (freshEvents ?? events.value ?? []).find((e: any) => e.id === id)
+  if (fresh) { edit.updatedAt = fresh.updated_at ?? undefined; return }
+  if (!editDirty() || confirm('呢個活動已經離開而家嘅列表，未儲存嘅改動會丟失，確定收起編輯？')) editId.value = ''
+}
 function startEdit(e: any) {
   // Re-clicking 編輯設定 on the event already being edited must not
   // silently reset the form: nothing changed → leave the panel exactly
@@ -433,9 +458,17 @@ async function confirmModal() {
     } else if (type === 'archive') {
       await $fetch(`/api/admin/events/${e.id}/archive`, { method: 'POST', body: { archived: true } })
       flashNotice(`✅ 已歸檔「${e.title}」`)
+      const data = await load()
+      refreshEditLock(e.id, data?.events)
+      modal.value = null
+      return
     } else if (type === 'draft') {
       await $fetch(`/api/admin/events/${e.id}/draft`, { method: 'POST', body: { draft: true } })
       flashNotice(`✅ 「${e.title}」已設為草稿`)
+      const data = await load()
+      refreshEditLock(e.id, data?.events)
+      modal.value = null
+      return
     } else {
       await $fetch(`/api/admin/events/${e.id}`, { method: 'DELETE' })
       flashNotice(`✅ 已刪除活動「${e.title}」`)
@@ -483,7 +516,11 @@ async function uploadPoster(e: Event) {
     posterMsg.value = '✅ 海報已上載'
     // The upload writes a new versioned R2 key, so the next load() gives
     // the list a new poster URL and every page shows the new image at once.
-    await load()
+    // It also stamps a new updated_at on the event row — re-read the
+    // optimistic-lock token from the fresh list, or the edit panel still
+    // holds the old token and its next save 409s for no reason.
+    const data = await load()
+    refreshEditLock(targetId, data?.events ?? events.value)
   } catch (err: any) {
     posterMsg.value = `❌ ${err?.data?.statusMessage || '上載失敗'}`
   } finally { uploading.value = false; input.value = '' }
