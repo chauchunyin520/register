@@ -5,7 +5,7 @@ import { fmtDateTime } from '../../shared/dates'
 const route = useRoute()
 const eventId = computed(() => String(route.query.eventId || ''))
 
-const { data: events, error: eventsError } = await useFetch<any[]>('/api/admin/events')
+const { data: events, error: eventsError } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1' } })
 const ev = computed(() => events.value?.find((e: any) => e.id === eventId.value))
 
 const { data: rows, error: rowsError } = await useFetch<any[]>('/api/admin/registrations', {
@@ -13,10 +13,11 @@ const { data: rows, error: rowsError } = await useFetch<any[]>('/api/admin/regis
 })
 
 // Never auto-print an empty or wrong roster: a failed load, a missing
-// eventId, or an event that is not in the admin list (archived / draft
-// / deleted) shows a clear error instead. Only a complete roster
-// prints. (An event with genuinely nobody confirmed still prints —
-// that is a true empty list, not an error.)
+// eventId, or an event that is not in the admin list (draft / deleted)
+// shows a clear error instead. Only a complete roster prints. (An event
+// with genuinely nobody confirmed still prints — that is a true empty
+// list, not an error. Archived events ARE in the list — the fetch above
+// passes ?includeArchived=1, so an archived event's roster prints.)
 const loadFailed = computed(() => !eventId.value || !!eventsError.value || !!rowsError.value || !ev.value)
 
 // Confirmed list = confirmed + already checked-in attendees.
