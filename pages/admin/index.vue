@@ -101,7 +101,9 @@ function hkDate(d: string | number | Date): string | null {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
 }
 
-onMounted(async () => {
+let dashTimer: any = null
+
+async function loadDashCounts() {
   try {
     const events = await $fetch<any[]>('/api/admin/events')
     const today = hkDate(Date.now())
@@ -120,12 +122,22 @@ onMounted(async () => {
       todayExpected += rows.filter((r: any) => r.status === 'checked_in' || r.status === 'confirmed').length
     }
     dashCounts.value = { upcoming, todayEvents: todayEvents.length, todayExpected, todayCheckedIn }
+    dashFailed.value = false
   } catch {
     // Say the counts failed instead of leaving 載入中… up forever;
-    // the cards still work as links.
+    // the cards still work as links. A failed poll keeps the last
+    // good numbers — dashFailed only shows while there are none.
     dashFailed.value = true
   }
+}
+
+onMounted(() => {
+  // Same 10s cadence as the live board: on event day the numbers
+  // must move while the page is open, not freeze at load time.
+  loadDashCounts()
+  dashTimer = setInterval(() => { if (!document.hidden) loadDashCounts() }, 10000)
 })
+onBeforeUnmount(() => { if (dashTimer) clearInterval(dashTimer) })
 </script>
 
 <template>
