@@ -123,6 +123,17 @@ export default defineEventHandler(async (event) => {
       const startMs = new Date(ev.starts_at).getTime()
       const rules = parseReminderHours((ev as any).reminder_hours)
         .filter((h) => startMs <= now + h * 60 * 60 * 1000)
+      // When several rules fall due in the same run — e.g. an event
+      // created 30 minutes before start with [24,4] — only the
+      // shortest fires. The longer ones would send near-identical
+      // emails in the same run, and with the actual time left now in
+      // the copy they would say the same thing. The longer rules are
+      // recorded as sent once the short email goes out (see
+      // recordSuppressed below), so they never fire on a later run
+      // either. A normally-created event is unaffected: its rules fall
+      // due in different runs, one at a time.
+      const activeRule = Math.min(...rules)
+      const suppressedRules = rules.filter((h) => h !== activeRule)
       // Deterministic order: when the per-run cap cuts an event's jobs
       // short, the earliest registrants are served first and the rest
       // retry next run — never an arbitrary subset.
@@ -130,10 +141,10 @@ export default defineEventHandler(async (event) => {
         `SELECT * FROM registrations WHERE event_id = ? AND status = 'confirmed' ORDER BY created_at ASC, id ASC`
       ).bind(ev.id).all()
       // Send in small concurrent batches (5 at a time) instead of one by one.
+      // Only the shortest due rule is a job (see above); the longer due
+      // rules are recorded as sent when the short email goes out.
       const jobs: { r: any; hours: number }[] = []
-      for (const r of regs as any[]) {
-        for (const h of rules) jobs.push({ r, hours: h })
-      }
+      for (const r of regs as any[]) jobs.push({ r, hours: activeRule })
       // Per-run cap: only claim up to the remaining budget; the rest
       // stays unclaimed and is retried on the next run.
       const remaining = MAX_JOBS_PER_RUN - jobsStarted
@@ -144,6 +155,33 @@ export default defineEventHandler(async (event) => {
         const chunk = runnable.slice(i, i + 5)
         const outcomes = await Promise.allSettled(chunk.map(async ({ r, hours }) => {
           const kind = reminderKind(hours)
+          // Record the longer due rules (suppressed this run, see
+          // above) as sent, now that the short email has gone out:
+          // their reminder obligation was discharged by it, so they
+          // must never fire on a later run. Guarded the same way as
+          // the sent record, best-effort — a failure here only means
+          // the longer rule may still fire later, exactly the old
+          // behaviour, never a missed short reminder.
+          const recordSuppressed = async () => {
+            for (const h of suppressedRules) {
+              try {
+                const k = reminderKind(h)
+                if (sentColumn) {
+                  await db.prepare(
+                    `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
+                     SELECT ?, ?, ?, 1 WHERE NOT EXISTS
+                     (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                  ).bind(r.id, k, new Date().toISOString(), r.id, k).run()
+                } else {
+                  await db.prepare(
+                    `INSERT INTO event_reminders (registration_id, kind, sent_at)
+                     SELECT ?, ?, ? WHERE NOT EXISTS
+                     (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                  ).bind(r.id, k, new Date().toISOString(), r.id, k).run()
+                }
+              } catch { /* best-effort only */ }
+            }
+          }
           // Release this (registration, rule) claim. Best-effort and
           // never throws, so a release failure cannot mask the outcome.
           // With migration 0011 the claim lives in
@@ -218,32 +256,50 @@ export default defineEventHandler(async (event) => {
               // while the sent record still blocks any duplicate. The
               // insert is guarded the same way as the claim, so an
               // overlapping run that already recorded this reminder
-              // cannot create a second row.
-              try {
-                const rec = sentColumn
-                  ? await db.prepare(
-                      `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
-                       SELECT ?, ?, ?, 1 WHERE NOT EXISTS
-                       (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
-                    ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
-                  : await db.prepare(
-                      `INSERT INTO event_reminders (registration_id, kind, sent_at)
-                       SELECT ?, ?, ? WHERE NOT EXISTS
-                       (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
-                    ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
-                if (!rec.meta?.changes) {
-                  // Another run recorded this reminder already; drop our
-                  // claim and do not count a second send.
-                  await release()
-                  return 'skipped'
+              // cannot create a second row. A transient D1 failure must
+              // not turn a successful send into a duplicate, so the
+              // write is retried a bounded number of times (3): only a
+              // throw is retried — 0 changes means another run already
+              // recorded it, which is not an error.
+              let recorded = false
+              let alreadyRecorded = false
+              for (let attempt = 0; attempt < 3 && !recorded && !alreadyRecorded; attempt++) {
+                try {
+                  const rec = sentColumn
+                    ? await db.prepare(
+                        `INSERT INTO event_reminders (registration_id, kind, sent_at, sent)
+                         SELECT ?, ?, ?, 1 WHERE NOT EXISTS
+                         (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                      ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+                    : await db.prepare(
+                        `INSERT INTO event_reminders (registration_id, kind, sent_at)
+                         SELECT ?, ?, ? WHERE NOT EXISTS
+                         (SELECT 1 FROM event_reminders WHERE registration_id = ? AND kind = ?)`
+                      ).bind(r.id, kind, new Date().toISOString(), r.id, kind).run()
+                  if (!rec.meta?.changes) alreadyRecorded = true
+                  else recorded = true
+                } catch {
+                  // Transient write failure: retry, up to 3 attempts.
+                  // After the last attempt the claim stays (see below).
                 }
-              } catch {
+              }
+              if (alreadyRecorded) {
+                // Another run recorded this reminder already; drop our
+                // claim and do not count a second send.
+                await release()
+                await recordSuppressed()
+                return 'skipped'
+              }
+              if (!recorded) {
                 // The email has already gone out, so this failure must
                 // not fall into the catch below and release the claim
                 // (that would guarantee a duplicate on the next run).
                 // The claim stays: it expires after 2h, and with no
                 // sent record the next run retries — one duplicate at
-                // most, and only in this narrow failure.
+                // most, and only after three failed write attempts (or
+                // a kill between the send and the write, which no
+                // retry can cover).
+                await recordSuppressed()
                 return 'sent'
               }
               await release()
@@ -253,12 +309,22 @@ export default defineEventHandler(async (event) => {
               // with its own guard: the email has already gone out, so
               // a failure here must not fall into the catch below and
               // release the claim (that would guarantee a duplicate).
-              try {
-                await db.prepare(
-                  `UPDATE event_reminders SET sent = 1, sent_at = ? WHERE registration_id = ? AND kind = ?`
-                ).bind(new Date().toISOString(), r.id, kind).run()
-              } catch { /* row stays sent = 0; worst case one duplicate after the cleanup window */ }
+              // Retried a bounded number of times (3) for the same
+              // reason as the insert above.
+              for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                  await db.prepare(
+                    `UPDATE event_reminders SET sent = 1, sent_at = ? WHERE registration_id = ? AND kind = ?`
+                  ).bind(new Date().toISOString(), r.id, kind).run()
+                  break
+                } catch {
+                  // Retry; after the last attempt the row stays
+                  // sent = 0 — worst case one duplicate after the
+                  // cleanup window.
+                }
+              }
             }
+            await recordSuppressed()
             return 'sent'
           } catch {
             // Any exception (claim, send, or release): release the claim
