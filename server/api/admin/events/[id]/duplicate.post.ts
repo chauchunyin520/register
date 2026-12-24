@@ -23,12 +23,17 @@ export default defineEventHandler(async (event) => {
   if (!src) throw createError({ statusCode: 404, statusMessage: '找不到活動' })
 
   const body = await readBody(event).catch(() => ({}))
-  // Custom title from the duplicate modal; defaults to "原標題（副本）".
-  // Only the admin-supplied override is capped — the default is derived
-  // from the source title and is left alone.
+  // Custom title from the duplicate modal; defaults to "原標題（副本）",
+  // capped to 200 chars with the suffix kept (see below).
   const customTitle = String(body?.title || '').trim()
   if (customTitle.length > 200) throw createError({ statusCode: 400, statusMessage: '活動名稱唔可以超過 200 字' })
-  const newTitle = customTitle || `${src.title}（副本）`
+  // The derived default is capped too, keeping the suffix: a source
+  // title near the 200-char limit would otherwise produce a copy no
+  // PATCH could save (the merged title was validated unconditionally).
+  // The suffix is never dropped silently — a long source title is
+  // shortened from the end instead.
+  const copySuffix = '（副本）'
+  const newTitle = customTitle || (String(src.title).slice(0, 200 - copySuffix.length) + copySuffix)
   let startsAt = src.starts_at as string
   let closesAt = src.closes_at as string | null
   let timesChanged = false
