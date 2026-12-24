@@ -213,10 +213,17 @@ function createDirty(): boolean {
   return form.title !== '' || form.description !== '' || form.startsAt !== '' || form.location !== '' || form.capacity !== 50 || form.closesAt !== '' || form.draft || !form.rem24 || form.rem4 || !!createPosterFile.value
 }
 // Collapsing the create form throws away what was typed — ask first,
-// but only when there is actually something to lose.
+// but only when there is actually something to lose. A collapsed form
+// also drops the chosen poster: otherwise the file input looks empty
+// while createPosterFile still holds it, and the next create would
+// silently upload an invisible file.
 function toggleCreate() {
   if (showCreate.value && createDirty() && !confirm('你有未儲存嘅改動，收起會丟失，確定？')) return
   showCreate.value = !showCreate.value
+  if (!showCreate.value) {
+    createPosterFile.value = null
+    if (createPosterInput.value) createPosterInput.value.value = ''
+  }
 }
 function onCreatePoster(e: Event) {
   const input = e.target as HTMLInputElement
