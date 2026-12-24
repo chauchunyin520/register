@@ -6,6 +6,13 @@
 // row also carries sent: 0 while the claim is in flight, 1 once the
 // email has gone out — the stale-claim cleanup must only expire
 // sent = 0 rows, or a sent reminder would be sent again.
+// Since migration 0011 the in-flight claim lives in its own table,
+// event_reminder_claims, instead: the claim is inserted before sending
+// and the sent record is written to event_reminders only after the
+// email has gone out, so a run killed mid-flight leaves a claim row
+// (expirable after 2h) and never a fake sent record. The old
+// event_reminders-only claim path is kept as a fallback for databases
+// where 0011 has not run yet.
 
 // The hours an event wants reminders for. Anything missing, unparsable
 // or empty falls back to [24] — the behaviour before personalisation,
@@ -78,6 +85,25 @@ export async function hasEventRemindersTable(db: any) {
 export async function hasReminderSentColumn(db: any) {
   const row: any = await db.prepare(
     `SELECT count(*) AS n FROM pragma_table_info('event_reminders') WHERE name = 'sent'`
+  ).first()
+  return (row?.n ?? 0) > 0
+}
+
+// Migration 0011 adds event_reminder_claims (the transient claim, one
+// row per in-flight reminder) and event_reminder_runs (one row per run,
+// finished_at NULL when the run never completed). Both are
+// independent of the event_reminders.sent column, so they work whether
+// or not migration 0010 has run.
+export async function hasReminderClaimsTable(db: any) {
+  const row: any = await db.prepare(
+    `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'event_reminder_claims'`
+  ).first()
+  return (row?.n ?? 0) > 0
+}
+
+export async function hasReminderRunsTable(db: any) {
+  const row: any = await db.prepare(
+    `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'event_reminder_runs'`
   ).first()
   return (row?.n ?? 0) > 0
 }
