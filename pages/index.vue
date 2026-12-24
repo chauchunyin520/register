@@ -6,6 +6,12 @@ const { data, error, refresh } = await useFetch('/api/events', { query: { page, 
 const events = computed(() => data.value?.events || [])
 const total = computed(() => data.value?.total || 0)
 const totalPages = computed(() => data.value?.totalPages || 1)
+// The server clamps out-of-range pages (e.g. events ended while the
+// visitor was on page 2): take the page it actually returned, so the
+// label and the 上一頁/下一頁 buttons match the data on screen.
+watch(() => data.value?.page, (p) => {
+  if (typeof p === 'number' && p !== page.value) page.value = p
+}, { immediate: true })
 // Calendar badge parts (HKT day + month) attached once per event, so the
 // template does not recompute them for every badge field.
 const eventsWithBadge = computed(() => events.value.map((e: any) => ({ ...e, badge: hkDayMonth(e.starts_at) })))
