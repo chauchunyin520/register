@@ -128,7 +128,17 @@ async function register() {
     // Non-duplicate success: close the modal; the result and QR show on
     // the page itself. A duplicate stays in the modal, so its message is
     // seen where the form was submitted instead of on the page behind.
-    if (!result.value.duplicate) closeModal(true)
+    if (!result.value.duplicate) {
+      closeModal(true)
+      // A confirmed/waitlisted seat changes the seats bar — refetch the
+      // event so it shows the new remaining seats. Guarded: if the
+      // refetch fails (e.g. the event closed in the meantime), keep the
+      // old data so the success message and QR stay visible.
+      try {
+        const fresh: any = await $fetch(`/api/events/${route.params.id}`)
+        if (fresh) ev.value = fresh
+      } catch { /* keep the pre-registration numbers */ }
+    }
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '報名失敗，請再試一次')
   } finally {
