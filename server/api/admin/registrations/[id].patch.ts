@@ -55,10 +55,16 @@ export default defineEventHandler(async (event) => {
     // take separate branches, each with its own exact match.
     if (reg.status === 'waitlisted') {
       if (ev) {
+        // Capacity is read live from the events table inside the
+        // statement, not from the ev row read at handler start: a
+        // concurrent capacity shrink between the read and this UPDATE
+        // must take effect at once, or the promotion overfills the
+        // event. Same pattern as the auto-promotion claim below.
         const claimed = await db.prepare(
           `UPDATE registrations SET status = 'confirmed', checked_in_at = ? WHERE id = ? AND status = 'waitlisted'
-           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
-        ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
+           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in'))
+               < (SELECT capacity FROM events WHERE id = ?)`
+        ).bind(nextCheckedInAt, id, reg.event_id, reg.event_id).run()
         if (!claimed.meta?.changes) {
           // Distinguish the two causes: no free seat, or the status
           // changed under us (someone else confirmed, checked in or
@@ -87,10 +93,15 @@ export default defineEventHandler(async (event) => {
       // waitlisted path. No confirmation email is sent here (the
       // waitlisted→confirmed email below only runs for waitlisted rows).
       if (ev) {
+        // Capacity is read live from the events table inside the
+        // statement (see the waitlisted branch above): a concurrent
+        // capacity shrink between the read and this UPDATE must take
+        // effect at once, or the restore overfills the event.
         const claimed = await db.prepare(
           `UPDATE registrations SET status = 'confirmed', checked_in_at = ? WHERE id = ? AND status = 'cancelled'
-           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in')) < ?`
-        ).bind(nextCheckedInAt, id, reg.event_id, Number((ev as any).capacity)).run()
+           AND (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status IN ('confirmed','checked_in'))
+               < (SELECT capacity FROM events WHERE id = ?)`
+        ).bind(nextCheckedInAt, id, reg.event_id, reg.event_id).run()
         if (!claimed.meta?.changes) {
           const current = await db.prepare('SELECT status FROM registrations WHERE id = ?').bind(id).first()
           if (!current || String((current as any).status) !== 'cancelled') {
