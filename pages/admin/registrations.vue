@@ -2,7 +2,7 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTimeShort } from '../../shared/dates'
 
-const { data: events } = await useFetch<any[]>('/api/admin/events')
+const { data: events } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1' } })
 const selectedId = ref('')
 const rows = ref<any[]>([])
 const { notice, error, flashNotice, flashError } = useToast()
@@ -122,7 +122,7 @@ async function resendEmail(r: any) {
         活動
         <select v-model="selectedId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
           <option value="" disabled>請選擇活動</option>
-          <option v-for="e in events" :key="e.id" :value="e.id">{{ e.title }}</option>
+          <option v-for="e in events" :key="e.id" :value="e.id">{{ e.title }}{{ e.archived ? '（已歸檔）' : '' }}</option>
         </select>
       </label>
 
