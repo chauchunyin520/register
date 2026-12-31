@@ -5,7 +5,7 @@ import { googleCalendarUrl } from '../../shared/calendar'
 import { fmtDateTime } from '../../shared/dates'
 
 const route = useRoute()
-const { data: ev, error: evError, refresh: refreshEv } = await useFetch<any>(`/api/events/${route.params.id}`)
+const { data: ev, error: evError } = await useFetch<any>(`/api/events/${route.params.id}`)
 // A 404 means the event is not open for registration (the usual case).
 // Any other failure is a real load error and must not look like "not open".
 const loadFailed = computed(() => {
@@ -16,6 +16,10 @@ const loadFailed = computed(() => {
 const showModal = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
 const modalCard = ref<HTMLElement | null>(null)
+// The modal heading, so focus can move to it when the form is replaced
+// by the duplicate message (whose submit button, which had focus, is
+// removed with the form).
+const modalTitle = ref<HTMLElement | null>(null)
 // The element that opened the modal, so focus can go back to it on close.
 let triggerEl: HTMLElement | null = null
 
@@ -138,6 +142,12 @@ async function register() {
         const fresh: any = await $fetch(`/api/events/${route.params.id}`)
         if (fresh) ev.value = fresh
       } catch { /* keep the pre-registration numbers */ }
+    } else {
+      // The form (and its aria-live node) unmounts on a duplicate reply,
+      // and the submit button that had focus is removed with it — move
+      // focus to the modal heading so screen-reader users hear the
+      // result instead of silence with focus dropped to <body>.
+      nextTick(() => modalTitle.value?.focus())
     }
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '報名失敗，請再試一次')
@@ -165,7 +175,15 @@ async function cancelRegistration() {
     qrDataUrl.value = ''
     qrFailed.value = false
     // The freed seat changes the seats bar and the register button label.
-    await refreshEv()
+    // Guarded like register(): if the refetch fails — the event started
+    // or closed in the meantime, or the network dropped — keep the old
+    // data so the "already cancelled" confirmation and the re-register
+    // button stay visible instead of flipping to 「活動未開放報名」.
+    const snapshot = ev.value
+    try {
+      const fresh: any = await $fetch(`/api/events/${route.params.id}`)
+      if (fresh) ev.value = fresh
+    } catch { if (snapshot) ev.value = snapshot }
   } catch (e: any) {
     flashError(e?.data?.statusMessage || '取消失敗，請再試一次')
   } finally {
@@ -228,7 +246,7 @@ function reregister() {
           <div ref="modalCard" class="modal-card wide" role="dialog" aria-modal="true" :aria-label="result?.duplicate ? '已經報名' : '報名表格'">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem">
               <div>
-                <h2 style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ result?.duplicate ? '已經報名' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名') }}</h2>
+                <h2 ref="modalTitle" tabindex="-1" style="margin:.1rem 0 .25rem;font-size:1.25rem">{{ result?.duplicate ? '已經報名' : (ev && ev.seatsLeft === 0 ? '加入候補名單' : '報名') }}</h2>
                 <p class="meta" style="margin:0">{{ ev?.title }}</p>
               </div>
               <button type="button" class="modal-close" :disabled="sending" @click="closeModal" aria-label="關閉">×</button>
@@ -272,7 +290,7 @@ function reregister() {
               <!-- The duplicate reply carries no status (anyone who knows
                    an email must not learn whether it is confirmed or
                    waitlisted), so this wording covers both cases. -->
-              <p class="alert warn" style="margin-top:1rem">
+              <p class="alert warn" role="alert" style="margin-top:1rem">
                 你之前已用此電郵報名。如果已確認名額，請用確認電郵入面嘅 QR code 簽到；搵唔到就聯絡工作人員。
               </p>
             </template>
