@@ -250,7 +250,17 @@ export default defineEventHandler(async (event) => {
       if (promotable && freeSeats > 0) {
         const config = useRuntimeConfig(event)
         let seatsFull = false
-        while (promoted.length < freeSeats && !seatsFull) {
+        // M-S2 — cap promotions per PATCH at 50: each promotion does a
+        // QR render + Resend fetch + several D1 round trips, so an
+        // unbounded loop over a large waitlist can exceed the
+        // platform's per-request time budget while the capacity change
+        // has already landed — the request fails half-applied and the
+        // rest of the waitlist is stuck with no retry. The leftover
+        // count is returned as remainingWaitlisted so the admin can
+        // repeat the action (another capacity change or manual
+        // promotion) instead of silently leaving people waitlisted.
+        const PROMOTION_CAP_PER_PATCH = 50
+        while (promoted.length < freeSeats && promoted.length < PROMOTION_CAP_PER_PATCH && !seatsFull) {
           let claimed: any = null
           // Two concurrent updates can pick the same waitlisted person.
           // The conditional UPDATE makes only one of them win; the loser
@@ -314,6 +324,67 @@ export default defineEventHandler(async (event) => {
     } catch { /* best-effort: promotion must not break the PATCH response */ }
   }
 
+  // Fix M-S1 — cancelling an event notifies its confirmed + waitlisted
+  // registrations: without this they keep a confirmation email whose QR
+  // the door refuses, and waitlisted people wait for a promotion that
+  // can never come. Best-effort throughout: mail must never fail a
+  // PATCH that already cancelled the event. Only when the status
+  // actually changes to cancelled — re-saving an already-cancelled
+  // event does not re-notify. Capped at 200 recipients per request,
+  // same spirit as the reminder endpoint's MAX_JOBS_PER_RUN; sends in
+  // batches of 5 like the reminder endpoint. QR-free, no cancel link:
+  // there is nothing left to cancel. The audit entry is a single
+  // summary row (not one row per recipient) so a large event does not
+  // flood /admin/audit.
+  let cancelNotified: { sent: number; failed: number; total: number; mailConfigured: boolean } | undefined
+  if (body?.status === 'cancelled' && ev.status !== 'cancelled') {
+    try {
+      const { results: recipients } = await db.prepare(
+        `SELECT * FROM registrations WHERE event_id = ? AND status IN ('confirmed','waitlisted') ORDER BY created_at ASC LIMIT 200`
+      ).bind(id).all()
+      const total = recipients.length
+      const config = useRuntimeConfig(event)
+      const mailConfigured = !!(config as any).resendApiKey && (config as any).mailFrom
+      let sent = 0
+      let failed = 0
+      if (mailConfigured) {
+        for (let i = 0; i < recipients.length; i += 5) {
+          const batch = recipients.slice(i, i + 5)
+          const outcomes = await Promise.all(batch.map(async (r: any) => {
+            try {
+              return await sendMail({
+                to: String(r.email),
+                subject: `【活動取消】${next.title}`,
+                html: `<p>${escapeHtml(r.staff_name)}，你好！</p><p>「${escapeHtml(next.title)}」已經取消，唔會如期舉行。</p><p>📍 ${escapeHtml(next.location || '')}<br/>🕐 ${fmtHKT(next.starts_at)}</p><p>你之前收到嘅確認電郵同 QR code 已經無效，唔使前往。如有疑問，請聯絡工作人員。</p>`
+              })
+            } catch { return false }
+          }))
+          for (const ok of outcomes) { if (ok) sent++; else failed++ }
+        }
+      }
+      cancelNotified = { sent, failed, total, mailConfigured }
+      try {
+        await logAdmin(db, 'event_cancel_notify', 'event', id,
+          mailConfigured
+            ? `「${next.title}」取消通知：已寄 ${sent} 封，失敗 ${failed} 封（共 ${total} 人）`
+            : `「${next.title}」取消通知：未設定電郵，冇寄出（共 ${total} 人）`)
+      } catch { /* best-effort only */ }
+    } catch { /* best-effort: notification must not break the PATCH response */ }
+  }
+
+  // M-S2 — how many waitlisted remain after this PATCH (0 when the
+  // promotion loop cleared the queue or there was no capacity change).
+  // Advisory only: the count is read after the promotion loop above,
+  // so the admin UI can show what is left. Best-effort; a failure here
+  // must not fail a PATCH whose event write already landed.
+  let remainingWaitlisted = 0
+  try {
+    const row = await db.prepare(
+      `SELECT COUNT(*) AS n FROM registrations WHERE event_id = ? AND status = 'waitlisted'`
+    ).bind(id).first()
+    remainingWaitlisted = row?.n ?? 0
+  } catch { /* best-effort: count is advisory */ }
+
   await invalidateEventsListCache(getKV(event))
-  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}), ...(updatedAtEnabled ? { updated_at: nowIso } : {}), promoted }
+  return { id, ...next, ...(reminderHoursSql !== null ? { reminder_hours: reminderHoursSql } : {}), ...(updatedAtEnabled ? { updated_at: nowIso } : {}), promoted, promotedCount: promoted.length, remainingWaitlisted, ...(cancelNotified !== undefined ? { cancelNotified } : {}) }
 })
