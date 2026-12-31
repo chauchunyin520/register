@@ -67,6 +67,20 @@ const recent = computed(() => [...checkedIn.value]
   .sort((a, b) => String(b.checked_in_at || '').localeCompare(String(a.checked_in_at || '')))
   .slice(0, 8))
 
+// Session expired (the admin cookie lasts 8 hours): send the admin back
+// to login, returning here after login — same 401 check as the events
+// page (pages/admin/events.vue). Client-side only: a server-side 401 is
+// not proof the session is gone — the middleware already guards the page.
+function kickToLogin(e: any): boolean {
+  if (!import.meta.client) return false
+  const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+  if (status === 401) {
+    navigateTo('/login?redirect=/admin/live')
+    return true
+  }
+  return false
+}
+
 // Request sequencing: polls and event switches overlap — a slow reply
 // for the previous event (or an older poll) must never overwrite the
 // current data. Only the latest load may write state.
@@ -80,8 +94,11 @@ async function loadLive() {
     liveRows.value = data
     liveLoadFailed.value = false
     liveUpdated.value = new Date().toLocaleTimeString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false })
-  } catch {
+  } catch (e: any) {
     if (seq !== loadSeq) return
+    // On 401 the session is gone: go to login instead of leaving a
+    // load-failed state whose retry button can never succeed.
+    if (kickToLogin(e)) return
     // Keep last data on a failed poll, but say so — and if there is no
     // data for this event yet, the template shows an error, not zeros.
     liveLoadFailed.value = true
