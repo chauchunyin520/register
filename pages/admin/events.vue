@@ -159,11 +159,17 @@ async function load() {
   }
 }
 function setFilter(s: string) {
+  // While a mutation (save / archive / draft / poster upload) is in
+  // flight, its load() must not be superseded by a filter switch — the
+  // superseded load returns null and refreshEditLock would have no
+  // fresh rows to read the new optimistic-lock token from.
+  if (busy.value || uploading.value) return
   statusFilter.value = s
   page.value = 1
   load()
 }
 function goPage(p: number) {
+  if (busy.value || uploading.value) return
   page.value = p
   load()
 }
@@ -359,15 +365,26 @@ const editReopenInvalid = computed(() => {
 // old optimistic-lock token, so its next save would 409 even though no
 // other admin touched the event. After such a mutation, re-read the
 // token from the freshly loaded list (the caller passes the page it just
-// fetched; events.value is the fallback). If the event left this list
+// fetched). If the caller has no fresh page — its load() was superseded
+// or failed — fetch one here instead of trusting events.value, which is
+// the pre-mutation list with the old token: "refreshing" from it would
+// roll the token back to the stale value and the next save would 409
+// anyway. If even that fetch fails, skip the refresh and leave the old
+// token (the next save then 409s honestly). If the event left this list
 // (archived / drafted out of the current filter), the panel no longer
 // has a row to belong to: close it rather than leave a stale token
 // that 409s every save — the admin can reopen it under the matching
 // filter, where startEdit loads the fresh token. Only close silently
 // when nothing is unsaved; otherwise ask first.
-function refreshEditLock(id: string, freshEvents?: any[]) {
+async function refreshEditLock(id: string, freshEvents?: any[]) {
   if (editId.value !== id) return
-  const fresh = (freshEvents ?? events.value ?? []).find((e: any) => e.id === id)
+  let list = freshEvents
+  if (!list) {
+    const data = await load()
+    if (!data) return
+    list = data.events
+  }
+  const fresh = (list ?? []).find((e: any) => e.id === id)
   if (fresh) { edit.updatedAt = fresh.updated_at ?? undefined; return }
   if (!editDirty() || confirm('呢個活動已經離開而家嘅列表，未儲存嘅改動會丟失，確定收起編輯？')) editId.value = ''
 }
@@ -433,8 +450,17 @@ async function saveEdit() {
       editId.value = ''
       return
     }
-    await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body })
-    flashNotice('✅ 活動設定已儲存')
+    const saved: any = await $fetch(`/api/admin/events/${editId.value}`, { method: 'PATCH', body })
+    // A capacity increase auto-promotes waitlisted people, but the
+    // promotion loop is capped per request: if some are still waiting,
+    // say how many and how to get them in (raise capacity again, or
+    // promote them one by one) instead of silently leaving them.
+    // (The server reports the promoted count as promotedCount; fall
+    // back to the promoted list's length if it ever comes as an array.)
+    const promotedCount = saved?.promotedCount ?? (Array.isArray(saved?.promoted) ? saved.promoted.length : saved?.promoted ?? 0)
+    flashNotice(saved?.remainingWaitlisted > 0
+      ? `✅ 活動設定已儲存（已轉正 ${promotedCount} 位候補，仲有 ${saved.remainingWaitlisted} 位候補未轉正，可以再加名額或者逐個手動轉正）`
+      : '✅ 活動設定已儲存')
     editId.value = ''
     await load()
   } catch (e: any) {
@@ -527,7 +553,7 @@ async function uploadPoster(e: Event) {
     // optimistic-lock token from the fresh list, or the edit panel still
     // holds the old token and its next save 409s for no reason.
     const data = await load()
-    refreshEditLock(targetId, data?.events ?? events.value)
+    refreshEditLock(targetId, data?.events)
   } catch (err: any) {
     posterMsg.value = `❌ ${err?.data?.statusMessage || '上載失敗'}`
   } finally { uploading.value = false; input.value = '' }
@@ -551,6 +577,7 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       <h1 style="font-size:1.2rem"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></svg> 現有活動（{{ total }}）</h1>
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
         <button v-for="f in filterPills" :key="f.k" type="button" :aria-pressed="statusFilter === f.k"
+          :disabled="busy || uploading"
           @click="setFilter(f.k)"
           :style="`padding:.6rem 1rem;border-radius:999px;border:1px solid var(--border);cursor:pointer;${statusFilter === f.k ? 'background:var(--brand);color:#fff;border-color:var(--brand)' : 'background:var(--surface)'}`">
           {{ f.label }}（{{ counts[f.k] || 0 }}）
@@ -610,9 +637,9 @@ const editingEvent = computed(() => events.value.find((e: any) => e.id === editI
       </div>
       <p v-if="!events.length" class="meta">{{ statusFilter === 'all' ? '暫時未有任何活動，㩒下面「展開」新增第一個啦。' : statusFilter === 'upcoming' ? '暫時未有未開始嘅活動。' : '呢個狀態暫時未有活動。' }}</p>
       <nav v-if="totalPages > 1" style="display:flex;align-items:center;justify-content:center;gap:1rem;margin-top:1rem">
-        <button type="button" class="btn secondary" :disabled="page <= 1" @click="goPage(page - 1)">← 上一頁</button>
+        <button type="button" class="btn secondary" :disabled="page <= 1 || busy || uploading" @click="goPage(page - 1)">← 上一頁</button>
         <span class="meta">第 {{ page }} 頁，共 {{ totalPages }} 頁（共 {{ total }} 個活動）</span>
-        <button type="button" class="btn secondary" :disabled="page >= totalPages" @click="goPage(page + 1)">下一頁 →</button>
+        <button type="button" class="btn secondary" :disabled="page >= totalPages || busy || uploading" @click="goPage(page + 1)">下一頁 →</button>
       </nav>
     </section>
     <section class="panel" style="max-width:760px">
