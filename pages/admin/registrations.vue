@@ -2,7 +2,7 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTimeShort } from '../../shared/dates'
 
-const { data: events } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1' } })
+const { data: events, error: eventsError, refresh: refreshEvents } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1', includeDrafts: '1' } })
 const selectedId = ref('')
 const rows = ref<any[]>([])
 const { notice, error, flashNotice, flashError } = useToast()
@@ -14,6 +14,29 @@ const resendingId = ref('')
 
 const statusLabel: Record<string, string> = {
   confirmed: '已確認', waitlisted: '候補', cancelled: '已取消', checked_in: '已簽到'
+}
+
+// Session expired (the admin cookie lasts 8 hours): send the admin back
+// to login, returning here after login — same 401 check as the events
+// page (pages/admin/events.vue). Client-side only: a server-side 401 is
+// not proof the session is gone — the middleware already guards the page.
+function kickToLogin(e: any): boolean {
+  if (!import.meta.client) return false
+  const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+  if (status === 401) {
+    navigateTo('/login?redirect=/admin/registrations')
+    return true
+  }
+  return false
+}
+
+// The events dropdown fetch runs in setup (server + client): if it
+// failed with a 401 the session is gone, so go to login instead of
+// leaving a dropdown that can never list anything.
+onMounted(() => { if (eventsError.value) kickToLogin(eventsError.value) })
+async function retryEvents() {
+  await refreshEvents()
+  if (eventsError.value) kickToLogin(eventsError.value)
 }
 
 // Request sequencing: switching events quickly can land responses out
@@ -33,6 +56,9 @@ async function load() {
     rows.value = data
   } catch (e: any) {
     if (seq !== loadSeq) return
+    // On 401 the session is gone: go to login instead of leaving a
+    // load-failed state whose retry button can never succeed.
+    if (kickToLogin(e)) return
     loadFailed.value = true
     rows.value = []
   } finally {
@@ -122,9 +148,10 @@ async function resendEmail(r: any) {
         活動
         <select v-model="selectedId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
           <option value="" disabled>請選擇活動</option>
-          <option v-for="e in events" :key="e.id" :value="e.id">{{ e.title }}{{ e.archived ? '（已歸檔）' : '' }}</option>
+          <option v-for="e in events" :key="e.id" :value="e.id">{{ e.title }}{{ e.archived ? '（已歸檔）' : '' }}{{ e.draft ? '（草稿）' : '' }}</option>
         </select>
       </label>
+      <p v-if="eventsError" class="alert err" role="alert">⚠️ 活動列表載入失敗，揀唔到活動。 <button type="button" class="btn secondary sm" @click="retryEvents">再試一次</button></p>
 
       <p v-if="loading" class="meta">載入緊…</p>
       <div aria-live="polite"><Transition name="toast"><p v-if="notice" class="alert ok">{{ notice }}</p></Transition></div>
