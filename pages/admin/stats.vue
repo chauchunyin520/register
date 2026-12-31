@@ -2,7 +2,7 @@
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 import { fmtDateTime } from '../../shared/dates'
 
-const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1' } })
+const { data: adminEvents, error: eventsError } = await useFetch<any[]>('/api/admin/events', { query: { includeArchived: '1', includeDrafts: '1' } })
 const eventId = ref('')
 const rows = ref<any[]>([])
 const loading = ref(false)
@@ -37,6 +37,20 @@ function blockMax(data: [string, number][]): number {
   return Math.max(1, ...data.map(x => x[1]))
 }
 
+// Session expired (the admin cookie lasts 8 hours): send the admin back
+// to login, returning here after login — same 401 check as the events
+// page (pages/admin/events.vue). Client-side only: a server-side 401 is
+// not proof the session is gone — the middleware already guards the page.
+function kickToLogin(e: any): boolean {
+  if (!import.meta.client) return false
+  const status = e?.response?.status ?? e?.data?.statusCode ?? e?.statusCode
+  if (status === 401) {
+    navigateTo('/login?redirect=/admin/stats')
+    return true
+  }
+  return false
+}
+
 // Request sequencing: a slow reply for the previous event must never
 // overwrite the current one's numbers. Only the latest load writes.
 let loadSeq = 0
@@ -51,6 +65,9 @@ async function load() {
     rows.value = data
   } catch (e: any) {
     if (seq !== loadSeq) return
+    // On 401 the session is gone: go to login instead of leaving a
+    // load-failed state whose retry button can never succeed.
+    if (kickToLogin(e)) return
     rows.value = []
     loadError.value = e?.data?.statusMessage || '載入失敗'
   } finally {
@@ -76,7 +93,7 @@ onMounted(() => {
       活動
       <select v-model="eventId" style="display:block;width:100%;margin-top:.4rem;padding:.7rem .9rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:#fff">
         <option value="" disabled>請選擇活動</option>
-        <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}{{ e.archived ? '（已歸檔）' : '' }}</option>
+        <option v-for="e in adminEvents" :key="e.id" :value="e.id">{{ e.title }}{{ e.archived ? '（已歸檔）' : '' }}{{ e.draft ? '（草稿）' : '' }}</option>
       </select>
     </label>
     <p v-if="eventsError" class="alert err">⚠️ 活動列表載入失敗，請重新整理頁面再試。</p>
