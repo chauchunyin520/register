@@ -78,9 +78,12 @@ async function listEvents(db: any, where = '', args: any[] = [], limit?: number,
 // Draft events are hidden everywhere except the 'draft' filter, same idea.
 // The plain-array path also accepts ?includeArchived=1 (registrations,
 // stats and print pass it): an archived event's roster stays reachable
-// after archiving, the recommended post-event step. The live board,
-// dashboard and door kiosk use the parameter-less call and keep
-// excluding archived events.
+// after archiving, the recommended post-event step. It also accepts
+// ?includeDrafts=1 (same three pages pass it): an event set to draft
+// after it already has registrations keeps its roster reachable instead
+// of vanishing from the dropdowns. The live board, dashboard and door
+// kiosk use the parameter-less call and keep excluding archived events
+// and drafts.
 export const adminListEvents = async (event: any) => {
   await requireAdmin(event)
   const db = getDB(event)
@@ -128,11 +131,13 @@ export const adminListEvents = async (event: any) => {
     // print). Archived and draft events are hidden there by default;
     // ?includeArchived=1 keeps archived ones in (registrations, stats
     // and print pass it, so an archived event's roster stays reachable
-    // after archiving). Drafts stay hidden everywhere here — a draft
-    // can never have registrations, so there is nothing to look up.
+    // after archiving). ?includeDrafts=1 keeps drafts in (same three
+    // pages pass it): an event set to draft after it already has
+    // registrations keeps its roster reachable instead of vanishing
+    // from the dropdowns.
     const conds: string[] = []
     if (archivedEnabled && String(query.includeArchived) !== '1') conds.push('e.archived = 0')
-    if (draftEnabled) conds.push('e.draft = 0')
+    if (draftEnabled && String(query.includeDrafts) !== '1') conds.push('e.draft = 0')
     return listEvents(db, conds.length ? `WHERE ${conds.join(' AND ')}` : '')
   }
   const filter = String(query.status || 'all')
